@@ -1,0 +1,84 @@
+package pt.lffleal.garagemlivre
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import java.io.File
+
+/** Todos os dados num único ficheiro JSON no telemóvel. O ecrã observa [data]. */
+object Store {
+    private val lock = Any()
+    private var file: File? = null
+    private val _data = MutableStateFlow(AppData())
+    val data: StateFlow<AppData> = _data
+
+    fun init(ctx: Context) {
+        synchronized(lock) {
+            if (file != null) return
+            val f = File(ctx.filesDir, "garagem.json")
+            file = f
+            val loaded = if (f.exists()) runCatching { Json.decode(f.readText()) }.getOrNull() else null
+            // Instalações anteriores à configuração inicial já tinham carro: não voltam a perguntar.
+            _data.value = loaded?.let { if (!it.settings.setupDone && it.cars.isNotEmpty()) it.copy(settings = it.settings.copy(setupDone = true)) else it }
+                ?: Defaults.firstRun()
+            if (loaded == null) save()
+        }
+    }
+
+    val current: AppData get() = _data.value
+
+    fun update(fn: (AppData) -> AppData) {
+        synchronized(lock) {
+            _data.value = fn(_data.value)
+            save()
+        }
+    }
+
+    private fun save() {
+        val f = file ?: return
+        val tmp = File(f.parentFile, f.name + ".tmp")
+        tmp.writeText(Json.encode(_data.value))
+        if (!tmp.renameTo(f)) {
+            f.writeText(tmp.readText())
+            tmp.delete()
+        }
+    }
+
+    fun exportJson(): String = Json.encode(_data.value)
+
+    fun importJson(text: String) {
+        val d = Json.decode(text)
+        update { d }
+    }
+}
+
+object Defaults {
+    const val ID4 = "id4"
+
+    /** Arranque: sem carros. O ecrã de configuração inicial pergunta qual é o carro. */
+    fun firstRun(): AppData = AppData(settings = Settings(priceKwh = 0.1759)) // fatura EDP nov 2026: 0,1671 − 15% + IEC, IVA 23%
+
+    /** Itens de manutenção de origem. Os intervalos são pontos de partida e editam-se na app. */
+    fun itemsFor(carId: String, type: CarType): List<MaintItem> {
+        val common = listOf(
+            "Revisão" to (30000 to 24),
+            "Óleo dos travões" to (null to 24),
+            "Calços e discos" to (60000 to null),
+            "Pneus (troca)" to (40000 to null),
+            "Rotação de pneus" to (10000 to null),
+            "Filtro do habitáculo" to (null to 24),
+            "Bateria 12 V" to (null to 60),
+            "Escovas" to (null to 12),
+            "Inspeção" to (null to 24),
+            "Seguro" to (null to 12),
+        )
+        val combustion = if (type == CarType.ELETRICO) emptyList() else listOf(
+            "Óleo e filtro" to (15000 to 12),
+            "Filtro de ar" to (30000 to 24),
+            "Filtro de gasóleo" to (60000 to 48),
+            "Correia de distribuição" to (120000 to 60),
+            "IUC" to (null to 12),
+        )
+        return (common + combustion).map { (n, iv) -> MaintItem(newId(), carId, n, iv.first, iv.second) }
+    }
+}

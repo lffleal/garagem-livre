@@ -1,0 +1,281 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package pt.lffleal.garagemlivre
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.ElectricCar
+import androidx.compose.material.icons.filled.Savings
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.TextButton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+
+/** Print ou fatura PDF partilhado de outra app (Atlante, Electroverse, Gmail…), à espera de ser registado como carregamento fora. */
+object Incoming {
+    val image = mutableStateOf<android.net.Uri?>(null)
+}
+
+class MainActivity : ComponentActivity() {
+    private val tab = mutableStateOf("energia")
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Store.init(this)
+        enableEdgeToEdge()
+        handle(intent)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
+        setContent { GaragemTheme { MainScreen(tab) } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handle(intent)
+    }
+
+    private fun handle(i: Intent?) {
+        if (i == null) return
+        i.getStringExtra("tab")?.let { tab.value = it }
+        val t = i.type ?: ""
+        if (i.action == Intent.ACTION_SEND && (t.startsWith("image/") || t == "application/pdf")) {
+            @Suppress("DEPRECATION")
+            val uri = if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_STREAM, android.net.Uri::class.java)
+            else i.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)
+            if (uri != null) {
+                tab.value = "energia"
+                Incoming.image.value = uri
+            }
+        }
+    }
+}
+
+val Green = Color(0xFF1B8F4A)
+
+@Composable
+fun GaragemTheme(content: @Composable () -> Unit) {
+    val dark = isSystemInDarkTheme()
+    val ctx = LocalContext.current
+    val scheme = when {
+        Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
+        dark -> darkColorScheme(primary = Color(0xFF6FD99A))
+        else -> lightColorScheme(primary = Green)
+    }
+    MaterialTheme(colorScheme = scheme, content = content)
+}
+
+private data class Tab(val key: String, val title: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
+
+private val TABS = listOf(
+    Tab("energia", "Energia", Icons.Filled.ElectricCar),
+    Tab("poupanca", "Poupança", Icons.Filled.Savings),
+    Tab("manutencao", "Manutenção", Icons.Filled.Build),
+    Tab("definicoes", "Definições", Icons.Filled.Settings),
+)
+
+@Composable
+fun MainScreen(tab: MutableState<String>) {
+    val data by Store.data.collectAsState()
+    if (!data.settings.setupDone) {
+        SetupScreen()
+        return
+    }
+    val current = TABS.firstOrNull { it.key == tab.value } ?: TABS[0]
+    LaunchedEffect(Unit) {
+        if (UpdateState.release.value == null) {
+            UpdateState.release.value = withContext(Dispatchers.IO) { runCatching { Updater.check() }.getOrNull() }
+        }
+    }
+    UpdateState.release.value?.let { r -> if (!UpdateState.dismissed.value) UpdateDialog(r) }
+    Scaffold(
+        topBar = { TopAppBar(title = { Text(if (current.key == "energia") "Garagem Livre" else current.title) }) },
+        bottomBar = {
+            NavigationBar {
+                TABS.forEach { t ->
+                    NavigationBarItem(
+                        selected = t.key == current.key,
+                        onClick = { tab.value = t.key },
+                        icon = { Icon(t.icon, contentDescription = null) },
+                        label = { Text(t.title) },
+                    )
+                }
+            }
+        },
+    ) { pad ->
+        Box(Modifier.padding(pad)) {
+            when (current.key) {
+                "energia" -> EnergyScreen(data)
+                "poupanca" -> SavingsScreen(data)
+                "manutencao" -> MaintScreen(data)
+                else -> SettingsScreen(data)
+            }
+        }
+    }
+}
+
+/** Versão nova encontrada no GitHub (partilhada entre o arranque e as Definições). */
+object UpdateState {
+    val release = mutableStateOf<Updater.Release?>(null)
+    val dismissed = mutableStateOf(false)
+}
+
+@Composable
+fun UpdateDialog(r: Updater.Release) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = { if (!busy) UpdateState.dismissed.value = true },
+        title = { Text("Nova versão ${r.version}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Tens a ${BuildConfig.VERSION_NAME}. A atualização instala por cima e mantém todos os dados.")
+                if (r.notes.isNotBlank()) Hint(r.notes.take(600))
+                if (busy) Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.padding(end = 8.dp))
+                    Text("A descarregar…")
+                }
+                if (msg.isNotBlank()) Hint(msg, warn = true)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy, onClick = {
+                busy = true
+                msg = ""
+                scope.launch {
+                    val apk = withContext(Dispatchers.IO) { runCatching { Updater.download(ctx, r) }.getOrNull() }
+                    if (apk == null) {
+                        msg = "Falhou o download. Tenta outra vez."
+                    } else if (!Updater.install(ctx, apk)) {
+                        msg = "Autoriza «Instalar apps desconhecidas» para a Garagem Livre e carrega outra vez em Atualizar."
+                    }
+                    busy = false
+                }
+            }) { Text("Atualizar") }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = { UpdateState.dismissed.value = true }) { Text("Depois") } },
+    )
+}
+
+// ---------- peças comuns ----------
+
+@Composable
+fun InfoCard(title: String? = null, highlight: Boolean = false, content: @Composable () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = if (highlight) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+        else CardDefaults.cardColors(),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (title != null) Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            content()
+        }
+    }
+}
+
+@Composable
+fun StatRow(label: String, value: String, bold: Boolean = false, color: Color = Color.Unspecified) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Text(
+            value,
+            style = if (bold) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+            color = color,
+        )
+    }
+}
+
+@Composable
+fun Hint(text: String, warn: Boolean = false) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = if (warn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+fun NumField(label: String, value: String, onChange: (String) -> Unit, decimal: Boolean = true, modifier: Modifier = Modifier.fillMaxWidth()) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(label) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = if (decimal) KeyboardType.Decimal else KeyboardType.Number),
+        modifier = modifier,
+    )
+}
+
+@Composable
+fun TextField1(label: String, value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier.fillMaxWidth()) {
+    OutlinedTextField(value = value, onValueChange = onChange, label = { Text(label) }, singleLine = true, modifier = modifier)
+}
+
+@Composable
+fun <T> ChipChoice(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { o ->
+            FilterChip(selected = o == selected, onClick = { onSelect(o) }, label = { Text(label(o)) })
+        }
+    }
+}
+
+fun Double?.str(dec: Int = 2): String = if (this == null) "" else fmtNum(this, dec)

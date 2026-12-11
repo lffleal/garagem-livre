@@ -1,0 +1,222 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package pt.lffleal.garagemlivre
+
+import android.widget.Toast
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import java.time.LocalDate
+
+@Composable
+fun MaintScreen(d: AppData) {
+    val cars = d.cars.filter { it.active }.ifEmpty { d.cars }
+    var carId by remember { mutableStateOf(cars.firstOrNull()?.id ?: "") }
+    if (cars.none { it.id == carId }) carId = cars.firstOrNull()?.id ?: ""
+    var recordFor by remember { mutableStateOf<Pair<MaintItem, MaintRecord?>?>(null) }
+    var editItem by remember { mutableStateOf<MaintItem?>(null) }
+    var newItem by remember { mutableStateOf(false) }
+
+    val items = d.maintItems.filter { it.carId == carId }
+    val dues = items.map { Calc.due(d, it) }
+        .sortedWith(compareBy<Calc.Due>({ !it.overdue }, { !it.soon }, { it.daysLeft ?: Long.MAX_VALUE }))
+    val records = d.maintRecords.filter { it.carId == carId }.sortedByDescending { it.date }
+    val year = LocalDate.now(ZONE).year
+    val yearCost = records.filter { it.date.toDate().year == year }.sumOf { it.cost ?: 0.0 }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (cars.size > 1) item {
+            ChipChoice(cars.map { it.id }, carId, { id -> cars.first { it.id == id }.name }) { carId = it }
+        }
+        item {
+            InfoCard(cars.firstOrNull { it.id == carId }?.name ?: "Carro", highlight = true) {
+                StatRow("Km atuais (último registo)", Calc.latestKm(d, carId)?.let { "$it km" } ?: "—")
+                StatRow("Gasto em manutenção em $year", fmtEur(yearCost), bold = true)
+                Hint("Toca num item para registar que foi feito. O lápis muda o nome e os intervalos.")
+            }
+        }
+        items(dues, key = { it.item.id }) { du ->
+            DueRow(du, onDone = { recordFor = du.item to null }, onEdit = { editItem = du.item })
+        }
+        item {
+            OutlinedButton(onClick = { newItem = true }) {
+                Icon(Icons.Filled.Add, null); Spacer(Modifier.width(4.dp)); Text("Novo item")
+            }
+        }
+        if (records.isNotEmpty()) item {
+            Text("Histórico", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 8.dp))
+        }
+        items(records, key = { it.id }) { r ->
+            val item = d.maintItems.firstOrNull { it.id == r.itemId }
+            Card(Modifier.fillMaxWidth().clickable { if (item != null) recordFor = item to r }) {
+                Column(Modifier.padding(12.dp)) {
+                    Row {
+                        Text(item?.name ?: "Item apagado", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                        Text(fmtEur(r.cost))
+                    }
+                    val parts = listOfNotNull(fmtDate(r.date), r.km?.let { "$it km" }, r.place.ifBlank { null }, r.note.ifBlank { null })
+                    Hint(parts.joinToString(" · "))
+                }
+            }
+        }
+    }
+
+    recordFor?.let { (item, rec) -> RecordDialog(d, item, rec) { recordFor = null } }
+    if (editItem != null || newItem) ItemDialog(carId, editItem) { editItem = null; newItem = false }
+}
+
+@Composable
+private fun DueRow(du: Calc.Due, onDone: () -> Unit, onEdit: () -> Unit) {
+    val colors = when {
+        du.overdue -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+        du.soon -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
+        else -> CardDefaults.cardColors()
+    }
+    Card(Modifier.fillMaxWidth().clickable(onClick = onDone), colors = colors) {
+        Row(Modifier.padding(start = 14.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(du.item.name, fontWeight = FontWeight.SemiBold)
+                val every = listOfNotNull(du.item.everyKm?.let { "${it / 1000} mil km" }, du.item.everyMonths?.let { "$it meses" })
+                Hint(if (every.isEmpty()) "Sem intervalo definido" else "A cada " + every.joinToString(" ou "))
+                Text(
+                    du.last?.let { "Feito: ${fmtDate(it.date)}" + (it.km?.let { k -> " · $k km" } ?: "") } ?: "Ainda sem registo",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                val next = listOfNotNull(
+                    du.dueDate?.let { "${fmtDate(it.toMillis())} (${du.daysLeft} dias)" },
+                    du.dueKm?.let { "$it km" + (du.kmLeft?.let { l -> " (faltam $l)" } ?: "") },
+                )
+                if (next.isNotEmpty()) Text("Próximo: " + next.joinToString(" ou "), style = MaterialTheme.typography.bodySmall,
+                    fontWeight = if (du.overdue || du.soon) FontWeight.Bold else FontWeight.Normal)
+            }
+            IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, contentDescription = "Editar") }
+        }
+    }
+}
+
+@Composable
+private fun RecordDialog(d: AppData, item: MaintItem, rec: MaintRecord?, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    var date by remember { mutableStateOf(fmtDate(rec?.date ?: System.currentTimeMillis())) }
+    var km by remember { mutableStateOf(rec?.km?.toString() ?: Calc.latestKm(d, item.carId)?.toString() ?: "") }
+    var cost by remember { mutableStateOf((rec?.cost).str(2)) }
+    var place by remember { mutableStateOf(rec?.place ?: "") }
+    var note by remember { mutableStateOf(rec?.note ?: "") }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(item.name) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextField1("Data (dd/mm/aaaa)", date, { date = it })
+                NumField("Km", km, { km = it.filter { c -> c.isDigit() } }, decimal = false)
+                NumField("Custo (€)", cost, { cost = it })
+                TextField1("Oficina / loja", place, { place = it })
+                TextField1("Notas (marca, referência…)", note, { note = it })
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = save@{
+                val day = parseDate(date)
+                if (day == null) {
+                    Toast.makeText(ctx, "Data inválida.", Toast.LENGTH_LONG).show()
+                    return@save
+                }
+                val r = MaintRecord(rec?.id ?: newId(), item.carId, item.id, day.toMillis() + 12 * 3600_000L,
+                    km.toIntOrNull(), parseNum(cost), place.trim(), note.trim())
+                Store.update { a -> a.copy(maintRecords = a.maintRecords.filter { it.id != r.id } + r) }
+                onClose()
+            }) { Text("Guardar") }
+        },
+        dismissButton = {
+            Row {
+                if (rec != null) TextButton(onClick = {
+                    Store.update { a -> a.copy(maintRecords = a.maintRecords.filter { it.id != rec.id }) }
+                    onClose()
+                }) { Text("Apagar", color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = onClose) { Text("Cancelar") }
+            }
+        },
+    )
+}
+
+@Composable
+private fun ItemDialog(carId: String, item: MaintItem?, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    var name by remember { mutableStateOf(item?.name ?: "") }
+    var everyKm by remember { mutableStateOf(item?.everyKm?.toString() ?: "") }
+    var everyMonths by remember { mutableStateOf(item?.everyMonths?.toString() ?: "") }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(if (item == null) "Novo item" else "Editar item") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextField1("Nome", name, { name = it })
+                NumField("A cada quantos km (vazio = não conta)", everyKm, { everyKm = it.filter { c -> c.isDigit() } }, decimal = false)
+                NumField("A cada quantos meses (vazio = não conta)", everyMonths, { everyMonths = it.filter { c -> c.isDigit() } }, decimal = false)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = save@{
+                if (name.isBlank()) {
+                    Toast.makeText(ctx, "Dá um nome ao item.", Toast.LENGTH_LONG).show()
+                    return@save
+                }
+                val it2 = MaintItem(item?.id ?: newId(), item?.carId ?: carId, name.trim(),
+                    everyKm.toIntOrNull()?.takeIf { it > 0 }, everyMonths.toIntOrNull()?.takeIf { it > 0 })
+                Store.update { a -> a.copy(maintItems = a.maintItems.filter { it.id != it2.id } + it2) }
+                onClose()
+            }) { Text("Guardar") }
+        },
+        dismissButton = {
+            Row {
+                if (item != null) TextButton(onClick = {
+                    Store.update { a ->
+                        a.copy(
+                            maintItems = a.maintItems.filter { it.id != item.id },
+                            maintRecords = a.maintRecords.filter { it.itemId != item.id },
+                        )
+                    }
+                    onClose()
+                }) { Text("Apagar", color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = onClose) { Text("Cancelar") }
+            }
+        },
+    )
+}

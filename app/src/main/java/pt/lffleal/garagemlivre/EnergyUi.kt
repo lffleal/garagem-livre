@@ -1,0 +1,311 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package pt.lffleal.garagemlivre
+
+import android.widget.Toast
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+
+@Composable
+fun EnergyScreen(d: AppData) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var editOut by remember { mutableStateOf<Session?>(null) }
+    var addOut by remember { mutableStateOf(false) }
+    var detail by remember { mutableStateOf<Session?>(null) }
+
+    val sd = d.settings.cycleStartDay
+    val cy = Cycles.current(sd)
+    val elec = d.cars.filter { it.active && it.type == CarType.ELETRICO }
+    val months = elec.map { Calc.month(d, it, cy) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            InfoCard("Este ciclo · ${cy.label}", highlight = true) {
+                val home = months.sumOf { it.kwhHome }
+                val sun = months.sumOf { it.kwhSolar }
+                StatRow("Em casa", fmtKwh(home) + if (sun > 0.05) "  (☀ ${fmtNum(sun)})" else "")
+                StatRow("Custo em casa", fmtEur(months.sumOf { it.costHome }))
+                val out = months.sumOf { it.kwhOut }
+                if (out > 0) StatRow("Fora", "${fmtKwh(out)} · ${fmtEur(months.sumOf { it.costOut })}")
+                StatRow("Total", fmtEur(months.sumOf { it.costTotal }), bold = true)
+                if (d.settings.priceKwh <= 0) Hint("Põe o preço do kWh em Definições para o custo ficar certo.", warn = true)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        enabled = !busy,
+                        onClick = {
+                            busy = true
+                            scope.launch {
+                                val msg = withContext(Dispatchers.IO) { Sync.run(ctx) }
+                                busy = false
+                                Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+                            }
+                        },
+                    ) {
+                        if (busy) CircularProgressIndicator(Modifier.width(18.dp), strokeWidth = 2.dp)
+                        else Icon(Icons.Filled.Sync, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Sincronizar V2C")
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(onClick = { addOut = true }) {
+                        Icon(Icons.Filled.Add, null)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Fora")
+                    }
+                }
+                if (d.settings.lastSync > 0) Hint("Última sincronização ${fmtDateTime(d.settings.lastSync)}: ${d.settings.lastSyncMsg}")
+                else if (d.settings.apiKey.isBlank()) Hint("Põe o token da V2C em Definições para ver os carregamentos.", warn = true)
+            }
+        }
+        val list = d.sessions.sortedByDescending { it.start }
+        if (list.isEmpty()) {
+            item { Hint("Ainda não há carregamentos.") }
+        }
+        items(list, key = { it.id }) { s ->
+            SessionRow(s, d, showCar = elec.size > 1) {
+                if (s.source == "FORA") editOut = s else detail = s
+            }
+        }
+    }
+
+    val shared = Incoming.image.value
+    if (addOut || editOut != null || shared != null) {
+        OutsideDialog(d, editOut, sharedUri = shared, onClose = { addOut = false; editOut = null; Incoming.image.value = null })
+    }
+    detail?.let { s -> SessionDetail(s, d) { detail = null } }
+}
+
+@Composable
+private fun SessionRow(s: Session, d: AppData, showCar: Boolean, onClick: () -> Unit) {
+    val c = Calc.cost(s, d.settings)
+    Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (s.source == "FORA") fmtDate(s.start) else fmtDateTime(s.start),
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(fmtEur(c.cost), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            }
+            val dur = (s.end - s.start) / 60000
+            val parts = mutableListOf(fmtKwh(s.kwh))
+            s.kwhSolar?.takeIf { it > 0.05 }?.let { parts.add("☀ ${fmtNum(it)} kWh") }
+            if (s.source == "FORA") parts.add("fora" + (if (s.note.isNotBlank()) " · ${s.note}" else "") + (if (s.photo.isNotBlank()) " · 📷" else ""))
+            else if (dur > 0) parts.add("${dur / 60}h${(dur % 60).toString().padStart(2, '0')}")
+            if (showCar) {
+                if (!s.assigned && s.source != "FORA") parts.add("carro por escolher")
+                else d.cars.firstOrNull { it.id == s.carId }?.let { parts.add(it.name) }
+            }
+            Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+            Hint(c.how)
+        }
+    }
+}
+
+@Composable
+private fun SessionDetail(s: Session, d: AppData, onClose: () -> Unit) {
+    val elec = d.cars.filter { it.type == CarType.ELETRICO }
+    var carId by remember { mutableStateOf(s.carId) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Carregamento de ${fmtDateTime(s.start)}") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                StatRow("Energia", fmtKwh(s.kwh))
+                StatRow("Do sol", fmtKwh(s.kwhSolar))
+                StatRow("Da rede", s.kwhSolar?.let { fmtKwh(s.kwh - it) } ?: "—")
+                StatRow("Custo (V2C)", fmtEur(s.v2cCost))
+                StatRow("Custo (app)", fmtEur(Calc.cost(s, d.settings).cost), bold = true)
+                StatRow("Fim", fmtDateTime(s.end))
+                if (elec.size > 1) {
+                    Text("Carro", fontWeight = FontWeight.SemiBold)
+                    ChipChoice(elec.map { it.id }, carId, { id -> elec.first { it.id == id }.name }) { carId = it }
+                }
+                if (s.raw.isNotBlank()) {
+                    Text("Dados da V2C", fontWeight = FontWeight.SemiBold)
+                    Text(s.raw, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (carId != s.carId || !s.assigned) Store.update { a ->
+                    a.copy(sessions = a.sessions.map { if (it.id == s.id) it.copy(carId = carId, assigned = true) else it })
+                }
+                onClose()
+            }) { Text("OK") }
+        },
+    )
+}
+
+@Composable
+private fun OutsideDialog(d: AppData, edit: Session?, sharedUri: Uri? = null, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val elec = d.cars.filter { it.active && it.type == CarType.ELETRICO }.ifEmpty { d.cars }
+    var date by remember { mutableStateOf(fmtDate(edit?.start ?: System.currentTimeMillis())) }
+    var kwh by remember { mutableStateOf((edit?.kwh).str(1)) }
+    var eur by remember { mutableStateOf((edit?.manualCost).str(2)) }
+    var note by remember { mutableStateOf(edit?.note ?: "") }
+    var carId by remember { mutableStateOf(edit?.carId ?: elec.firstOrNull()?.id ?: "") }
+    var photo by remember { mutableStateOf(edit?.photo ?: "") }
+    var reading by remember { mutableStateOf(false) }
+    var readMsg by remember { mutableStateOf("") }
+    var showPhoto by remember { mutableStateOf(false) }
+    val original = edit?.photo ?: ""
+
+    fun useImage(uri: Uri) {
+        val name = Receipt.save(ctx, uri)
+        if (name == null) { readMsg = "Não consegui abrir a imagem."; return }
+        if (photo.isNotBlank() && photo != original) Receipt.delete(ctx, photo)
+        photo = name
+        reading = true
+        readMsg = "A ler…"
+        Receipt.read(ctx, name) { r, _ ->
+            reading = false
+            r.kwh?.let { kwh = fmtNum(it, 2) }
+            r.eur?.let { eur = fmtNum(it, 2) }
+            r.date?.let { date = fmtDate(it.toMillis()) }
+            if (r.operator != null && note.isBlank()) note = r.operator
+            val found = listOfNotNull(r.kwh?.let { "kWh" }, r.eur?.let { "€" }, r.date?.let { "data" }, r.operator?.let { "operador" })
+            readMsg = if (found.isEmpty()) "Não reconheci os valores. Preenche à mão; a imagem fica guardada."
+            else "Li: ${found.joinToString(", ")}. Confirma antes de guardar."
+        }
+    }
+
+    // Abre imagens (prints) e PDFs (faturas) — da galeria, dos Transferências ou do Drive.
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) useImage(uri) }
+    LaunchedEffect(sharedUri) { if (sharedUri != null) useImage(sharedUri) }
+
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(if (edit == null) "Carregamento fora" else "Editar carregamento") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(enabled = !reading, onClick = {
+                        picker.launch(arrayOf("image/*", "application/pdf"))
+                    }) { Text(if (photo.isBlank()) "Ler print ou PDF" else "Trocar") }
+                    if (photo.isNotBlank()) TextButton(onClick = { showPhoto = true }) { Text("Ver") }
+                    if (reading) CircularProgressIndicator(Modifier.width(18.dp), strokeWidth = 2.dp)
+                }
+                if (readMsg.isNotBlank()) Hint(readMsg)
+                else Hint("Lê um print ou a fatura em PDF, ou preenche à mão aqui em baixo. Também podes partilhar o print/PDF de outra app para a Garagem Livre.")
+                Text("Dados do carregamento", fontWeight = FontWeight.SemiBold)
+                TextField1("Data (dd/mm/aaaa)", date, { date = it })
+                NumField("kWh carregados", kwh, { kwh = it })
+                NumField("Total pago (€)", eur, { eur = it })
+                TextField1("Onde (ex.: Atlante Penafiel)", note, { note = it })
+                if (elec.size > 1) ChipChoice(elec.map { it.id }, carId, { id -> elec.first { it.id == id }.name }) { carId = it }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = save@{
+                val day: LocalDate? = parseDate(date)
+                val k = parseNum(kwh)
+                val e = parseNum(eur)
+                if (day == null || k == null || k <= 0 || e == null) {
+                    Toast.makeText(ctx, "Confirma a data, os kWh e o valor.", Toast.LENGTH_LONG).show()
+                    return@save
+                }
+                val ms = day.toMillis() + 12 * 3600_000L
+                val s = Session(
+                    id = edit?.id ?: ("fora-" + newId()), carId = carId, start = ms, end = ms, kwh = k,
+                    manualCost = e, source = "FORA", note = note.trim(), photo = photo,
+                )
+                if (original.isNotBlank() && original != photo) Receipt.delete(ctx, original)
+                Store.update { a -> a.copy(sessions = (a.sessions.filter { it.id != s.id } + s).sortedByDescending { it.start }) }
+                onClose()
+            }) { Text("Guardar") }
+        },
+        dismissButton = {
+            Row {
+                if (edit != null) TextButton(onClick = {
+                    Receipt.delete(ctx, photo)
+                    if (original != photo) Receipt.delete(ctx, original)
+                    Store.update { a -> a.copy(sessions = a.sessions.filter { it.id != edit.id }) }
+                    onClose()
+                }) { Text("Apagar", color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = {
+                    if (photo != original) Receipt.delete(ctx, photo)
+                    onClose()
+                }) { Text("Cancelar") }
+            }
+        },
+    )
+
+    if (showPhoto && photo.isNotBlank()) PhotoDialog(photo) { showPhoto = false }
+}
+
+@Composable
+fun PhotoDialog(name: String, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val bmp = remember(name) {
+        runCatching { BitmapFactory.decodeFile(Receipt.file(ctx, name).absolutePath)?.asImageBitmap() }.getOrNull()
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        text = {
+            if (bmp != null) Image(bmp, contentDescription = "Print", modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp)
+                .verticalScroll(rememberScrollState()))
+            else Text("Imagem não encontrada.")
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("Fechar") } },
+    )
+}
