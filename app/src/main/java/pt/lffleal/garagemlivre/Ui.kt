@@ -22,6 +22,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.DatePicker
@@ -78,7 +79,7 @@ object Incoming {
 }
 
 class MainActivity : ComponentActivity() {
-    private val tab = mutableStateOf("energia")
+    private val tab = mutableStateOf("resumo")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -131,6 +132,7 @@ fun GaragemTheme(content: @Composable () -> Unit) {
 private data class Tab(val key: String, val title: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
 
 private val TABS = listOf(
+    Tab("resumo", "Resumo", Icons.Filled.Dashboard),
     Tab("energia", "Energia", Icons.Filled.ElectricCar),
     Tab("poupanca", "Poupança", Icons.Filled.Savings),
     Tab("manutencao", "Manutenção", Icons.Filled.Build),
@@ -152,7 +154,7 @@ fun MainScreen(tab: MutableState<String>) {
     }
     UpdateState.release.value?.let { r -> if (!UpdateState.dismissed.value) UpdateDialog(r) }
     Scaffold(
-        topBar = { TopAppBar(title = { Text(if (current.key == "energia") "Garagem Livre" else current.title) }) },
+        topBar = { TopAppBar(title = { Text(if (current.key == "resumo") "Garagem Livre" else current.title) }) },
         bottomBar = {
             NavigationBar {
                 TABS.forEach { t ->
@@ -168,6 +170,7 @@ fun MainScreen(tab: MutableState<String>) {
     ) { pad ->
         Box(Modifier.padding(pad)) {
             when (current.key) {
+                "resumo" -> SummaryScreen(data)
                 "energia" -> EnergyScreen(data)
                 "poupanca" -> SavingsScreen(data)
                 "manutencao" -> MaintScreen(data)
