@@ -281,8 +281,13 @@ object Calc {
         val elec = d.cars.filter { it.active && it.type == CarType.ELETRICO }
         var kwhHome = 0.0; var solar = 0.0; var kwhOut = 0.0; var costHome = 0.0; var costOut = 0.0
         var missing = false; var split = false
+        val kmInfo = kmFor(d, car.id, cycle)
+        // Período em curso: os km só vão até à última leitura, por isso a energia também só conta até esse dia.
+        val until = if (kmInfo?.partial == true)
+            d.km.filter { it.carId == car.id }.maxOfOrNull { kmDate(it, d.settings.cycleStartDay) }?.plus(DAY) else null
         for (s in d.sessions) {
             if (!cycle.contains(s.start)) continue
+            if (until != null && s.start >= until) continue
             val f = shareOf(d, s, car, cycle, elec)
             if (f <= 0.0) continue
             if (f < 1.0 || !s.assigned) split = true
@@ -291,7 +296,7 @@ object Calc {
             if (s.source == "FORA") { kwhOut += s.kwh * f; costOut += (c.cost ?: 0.0) * f }
             else { kwhHome += s.kwh * f; solar += (s.kwhSolar ?: 0.0) * f; costHome += (c.cost ?: 0.0) * f }
         }
-        return CarMonth(car, kmFor(d, car.id, cycle), kwhHome, solar, kwhOut, costHome, costOut, missing, dieselFor(d, cycle), split)
+        return CarMonth(car, kmInfo, kwhHome, solar, kwhOut, costHome, costOut, missing, dieselFor(d, cycle), split)
     }
 
     /**

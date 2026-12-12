@@ -215,6 +215,13 @@ object V2c {
         )
     }
 
+    /** Horas de início de todos os registos, mesmo os sem energia (ocupam lugar nos 5). */
+    fun rawStarts(body: String): List<Long> {
+        val out = ArrayList<Long>()
+        walk(parse(body)) { o -> if (o.has("startChargeDate")) parseTime(o.opt("startChargeDate"))?.let { out.add(it) } }
+        return out
+    }
+
     fun sessionsIn(body: String, deviceId: String, carId: String): List<Session> {
         val out = LinkedHashMap<String, Session>()
         walk(parse(body)) { o -> toSession(o, deviceId, carId)?.let { out[it.id] = it } }
@@ -255,13 +262,34 @@ object Sync {
     }
 
     /** Marca da forma de importar: se mudar, a app volta a ir buscar o histórico todo uma vez. */
-    private const val HISTORY_V = "device-semanas-1"
+    private const val HISTORY_V = "device-dias-2"
     private const val PAGE = 5          // a V2C devolve no máximo 5 carregamentos por pedido
-    private const val MAX_CALLS = 400   // limite diário da V2C: 1000 pedidos
+    private const val MAX_CALLS = 700   // limite diário da V2C: 1000 pedidos
+
+    /** Contadores da última importação (para a mensagem do histórico). */
+    private var cappedDays = 0
+    private var recovered = 0
+
+    private fun dayOf(ms: Long): java.time.LocalDate = java.time.Instant.ofEpochMilli(ms).atZone(ZONE).toLocalDate()
+
+    private fun query(key: String, device: String, start: String, end: String, calls: IntArray): String? {
+        if (calls[0] >= MAX_CALLS) return null
+        calls[0]++
+        return try {
+            V2c.call("GET", "/stadistic/device?deviceId=${java.net.URLEncoder.encode(device, "UTF-8")}" +
+                "&chargeDateStart=${java.net.URLEncoder.encode(start, "UTF-8")}&chargeDateEnd=${java.net.URLEncoder.encode(end, "UTF-8")}", key)
+        } catch (e: V2c.ApiException) {
+            if (e.message?.contains("HTTP 4") == true && e.message?.contains("401") != true && e.message?.contains("403") != true &&
+                e.message?.contains("429") != true) null else throw e
+        }
+    }
 
     /**
-     * Junta todos os carregamentos entre [from] e [to]. Pede por semanas; se uma semana vier cheia (5),
-     * parte-a ao meio até cada pedido trazer menos de 5 (ou ser um só dia).
+     * Junta todos os carregamentos entre [from] e [to].
+     * A V2C só devolve os 5 registos MAIS RECENTES de cada pedido (contam também as ligações sem energia),
+     * e não se sabe se o dia final entra. Por isso: pede [from, to+1] e fica só com os dias pedidos;
+     * se vier cheio, parte ao meio; se um só dia vier cheio (dias de sol com muitos arranques), recua no
+     * tempo pedindo "até à hora do mais antigo recebido".
      */
     private fun fetchRange(
         key: String, device: String, carId: String,
@@ -269,16 +297,49 @@ object Sync {
         out: MutableList<Session>, calls: IntArray, raw: StringBuilder,
     ) {
         if (calls[0] >= MAX_CALLS || from.isAfter(to)) return
-        calls[0]++
-        val body = V2c.statsDeviceRange(key, device, from, to)
-        if (raw.isEmpty() || V2c.sessionsIn(body, device, carId).isNotEmpty()) { raw.setLength(0); raw.append(body) }
-        if (V2c.itemCount(body) >= PAGE && from.isBefore(to)) {
+        val body = query(key, device, from.toString(), to.plusDays(1).toString(), calls) ?: return
+        val got = V2c.sessionsIn(body, device, carId).filter { val d = dayOf(it.start); !d.isBefore(from) && !d.isAfter(to) }
+        if (raw.isEmpty() || got.isNotEmpty()) { raw.setLength(0); raw.append(body) }
+        if (V2c.itemCount(body) < PAGE) { out.addAll(got); return }
+        if (from.isBefore(to)) {
             val days = java.time.temporal.ChronoUnit.DAYS.between(from, to)
             val mid = from.plusDays(days / 2)
             fetchRange(key, device, carId, from, mid, out, calls, raw)
             fetchRange(key, device, carId, mid.plusDays(1), to, out, calls, raw)
         } else {
-            out.addAll(V2c.sessionsIn(body, device, carId))
+            out.addAll(got)
+            fetchDay(key, device, carId, from, out, calls)
+        }
+    }
+
+    /** Um dia com 5 ou mais registos: vai recuando pela hora do registo mais antigo já recebido. */
+    private fun fetchDay(key: String, device: String, carId: String, d: java.time.LocalDate, out: MutableList<Session>, calls: IntArray) {
+        cappedDays++
+        val seen = HashSet(out.map { it.id })
+        val starts = ArrayList<Long>()
+        fun take(body: String) {
+            V2c.rawStarts(body).filter { dayOf(it) == d }.let { starts.addAll(it) }
+            for (s in V2c.sessionsIn(body, device, carId)) if (dayOf(s.start) == d && seen.add(s.id)) { out.add(s); recovered++ }
+        }
+        // O próprio dia, caso o fim seja inclusivo.
+        query(key, device, d.toString(), d.toString(), calls)?.let { take(it) }
+        query(key, device, d.toString(), d.plusDays(1).toString(), calls)?.let { take(it) }
+        val fmts = listOf("yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd HH:mm:ss")
+        var fi = 0
+        var cursor: Long? = null
+        repeat(12) {
+            val earliest = starts.minOrNull() ?: return
+            if (cursor != null && earliest >= cursor!!) {
+                // A V2C ignorou a hora: experimenta o outro formato uma vez.
+                if (fi + 1 < fmts.size) fi++ else return
+            }
+            cursor = earliest
+            val t = java.time.Instant.ofEpochMilli(earliest - 1000).atZone(ZONE).toLocalDateTime()
+            val end = java.time.format.DateTimeFormatter.ofPattern(fmts[fi]).format(t)
+            val body = query(key, device, d.toString(), end, calls) ?: run { if (fi + 1 < fmts.size) { fi++; return@repeat } else return }
+            val before = starts.size
+            take(body)
+            if (V2c.itemCount(body) < PAGE && starts.size > before) return
         }
     }
 
@@ -317,10 +378,14 @@ object Sync {
     fun importHistory(from: java.time.LocalDate, ctx: Context? = null): String {
         if (Store.current.settings.apiKey.isBlank()) return "Falta o token da V2C."
         val msg = try {
+            cappedDays = 0; recovered = 0
             val (added, read, calls) = pull(ctx, from, ask = false)
             Store.update { it.copy(settings = it.settings.copy(historyFrom = from.toMillis(), historyFmt = HISTORY_V)) }
             val oldest = Store.current.sessions.filter { it.source == "CASA" }.minOfOrNull { it.start }
-            "$added novo(s) de $read lidos em $calls pedidos. O mais antigo é de ${oldest?.let { fmtDate(it) } ?: "—"}."
+            val home = Store.current.sessions.filter { it.source == "CASA" && it.start >= from.toMillis() }.sumOf { it.kwh }
+            "$added novo(s) de $read lidos em $calls pedidos ($cappedDays dias cheios, $recovered recuperados). " +
+                "Total em casa desde ${fmtDate(from.toMillis())}: ${fmtNum(home, 2)} kWh (compara com a app V2C). " +
+                "O mais antigo é de ${oldest?.let { fmtDate(it) } ?: "—"}."
         } catch (e: Exception) {
             "Erro: ${e.message ?: e.javaClass.simpleName}"
         }

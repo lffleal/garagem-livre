@@ -242,7 +242,7 @@ fun SummaryScreen(d: AppData, onNav: (String) -> Unit) {
                         m.saving?.let { fmtNum(it, 0) + " €" } ?: "—",
                     )
                 }
-                Hint("* período em curso. «—» = sem km registados nesse período.")
+                Hint("* período em curso: conta só até à última leitura de km. «—» = sem km registados nesse período.")
             }
         }
     }
