@@ -213,19 +213,19 @@ object Calc {
         val before = rs.lastOrNull { it.first <= ms } ?: return null
         val after = rs.firstOrNull { it.first > ms } ?: return null
         val t0 = before.first; val t1 = after.first
-        val f = (ms - t0).toDouble() / (t1 - t0).toDouble()
         val total = (after.second - before.second).toDouble()
-        // Viagens entre as duas leituras: os seus km ficam nos dias da viagem; o resto reparte-se por igual.
-        fun tripKm(until: Long): Double = d.trips.filter { it.carId == carId }.sumOf { t ->
-            val a = t.from; val b = t.to + DAY
-            val lo = maxOf(a, t0); val hi = minOf(b, until, t1)
-            if (hi <= lo) 0.0 else t.km * (hi - lo).toDouble() / (b - a)
-        }
+        val trips = d.trips.filter { it.carId == carId && it.to + DAY > t0 && it.from < t1 }
+        if (trips.isEmpty()) return KmAt(before.second + (ms - t0).toDouble() / (t1 - t0) * total, false)
+        // Viagens: os seus km ficam nos dias da viagem. O resto (dia a dia) reparte-se por igual pelos outros dias,
+        // porque nos dias de viagem não houve o percurso habitual.
+        fun overlap(a: Long, b: Long, lo: Long, hi: Long) = (minOf(b, hi) - maxOf(a, lo)).coerceAtLeast(0L)
+        fun tripKm(until: Long): Double = trips.sumOf { t -> t.km * overlap(t.from, t.to + DAY, t0, until).toDouble() / (t.to + DAY - t.from) }
+        fun normal(until: Long): Double = ((until - t0) - trips.sumOf { t -> overlap(t.from, t.to + DAY, t0, until) }).toDouble().coerceAtLeast(0.0)
         val tripsAll = tripKm(t1)
-        if (tripsAll <= 0.0) return KmAt(before.second + f * total, false)
         val scale = if (tripsAll > total) total / tripsAll else 1.0
         val base = total - tripsAll * scale
-        return KmAt(before.second + base * f + tripKm(ms) * scale, false)
+        val normAll = normal(t1).coerceAtLeast(1.0)
+        return KmAt(before.second + base * normal(ms) / normAll + tripKm(ms) * scale, false)
     }
 
     data class KmInfo(val km: Int, val estimated: Boolean, val partial: Boolean)

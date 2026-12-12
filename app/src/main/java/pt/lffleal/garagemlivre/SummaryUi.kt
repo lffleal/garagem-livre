@@ -64,6 +64,11 @@ private class Totals(val months: List<Pair<Cycle, Calc.Agg>>) {
     val costAll = months.sumOf { it.second.costTotal }
     val diesel = withKm.sumOf { it.second.combustion ?: 0.0 }
     val saving = withKm.sumOf { it.second.saving ?: 0.0 }
+    private val wKwh = withKm.sumOf { it.second.kwhTotal }
+    private val wCost = withKm.sumOf { it.second.costTotal }
+    /** Médias de todo o período com km (desde a primeira leitura até à última). */
+    val allKwhPer100 = if (km > 0) wKwh / km * 100 else null
+    val allEurPer100 = if (km > 0) wCost / km * 100 else null
 
     val n = complete.size
     private val cKm = complete.sumOf { it.second.km ?: 0 }
@@ -154,6 +159,10 @@ fun SummaryScreen(d: AppData, onNav: (String) -> Unit) {
         // 4 indicadores
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    if (t.n > 0) "Médias dos ${t.n} meses completos" else "Médias",
+                    style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Tile(Icons.Filled.Bolt, "Consumo", t.kwhPer100?.let { fmtNum(it) } ?: "—", "kWh/100", Modifier.weight(1f))
                     Tile(Icons.Filled.Euro, "Custo", t.eurPer100?.let { fmtNum(it, 2) + " €" } ?: "—", "/100 km", Modifier.weight(1f))
@@ -162,6 +171,24 @@ fun SummaryScreen(d: AppData, onNav: (String) -> Unit) {
                     Tile(Icons.Filled.LocalGasStation, "Em gasóleo", t.dieselPer100?.let { fmtNum(it, 1) + " €" } ?: "—", "/100 km", Modifier.weight(1f))
                     Tile(Icons.Filled.Speed, "Por mês", if (t.n > 0) fmtInt(t.kmMonth) else "—", "km", Modifier.weight(1f))
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Tile(Icons.Filled.EvStation, "Energia por mês", if (t.n > 0) fmtNum(t.kwhMonth, 0) else "—", "kWh", Modifier.weight(1f))
+                    Tile(Icons.Filled.Euro, "Gasto por mês", if (t.n > 0) fmtNum(t.costMonth, 0) + " €" else "—", "eletricidade", Modifier.weight(1f))
+                }
+            }
+        }
+        // Desde o início (0 km) até à última leitura
+        item {
+            InfoCard("Desde o início") {
+                val since = cars.singleOrNull()?.since?.takeIf { it > 0 }
+                if (since != null) Hint("De ${fmtDate(since)} até hoje")
+                StatRow("Km feitos", "${fmtInt(t.km)} km")
+                StatRow("Energia", fmtKwh(t.kwhHome + t.kwhOut) + if (t.kwhOut > 0) " · fora ${fmtNum(t.kwhOut)}" else "")
+                StatRow("Consumo médio", t.allKwhPer100?.let { fmtNum(it) + " kWh/100 km" } ?: "—")
+                StatRow("Gasto em eletricidade", fmtEur(t.costAll))
+                StatRow("Custo médio", t.allEurPer100?.let { fmtEur(it) + " /100 km" } ?: "—")
+                StatRow("Teria gasto em gasóleo", fmtEur(t.diesel))
+                StatRow("Poupança", fmtEur(t.saving), bold = true, color = Green)
             }
         }
         // Gráfico da poupança por mês

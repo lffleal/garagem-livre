@@ -4,6 +4,16 @@ package pt.lffleal.garagemlivre
 
 import android.widget.Toast
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,8 +49,6 @@ import java.time.LocalDate
 fun SavingsScreen(d: AppData) {
     var kmDialog by remember { mutableStateOf<Pair<String?, KmReading?>?>(null) } // (carId, leitura a editar)
     var showReadings by remember { mutableStateOf(false) }
-    var tripDialog by remember { mutableStateOf<Trip?>(null) }
-    var newTrip by remember { mutableStateOf(false) }
     val cars = CarFilter.cars(d)
     val cycles = Cycles.all(d)
     val aggs = cycles.map { it to Calc.agg(d, cars, it) }
@@ -54,33 +62,27 @@ fun SavingsScreen(d: AppData) {
     ) {
         item { CarFilterChips(d) }
         item {
-            InfoCard("Poupança acumulada", highlight = true) {
-                Text(fmtEur(total), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                if (withSaving > 0) {
-                    val complete = aggs.filter { it.second.saving != null && !it.second.kmPartial }.sumOf { it.second.saving ?: 0.0 }
-                    Hint("Média de ${fmtEur(complete / withSaving)} por mês ($withSaving meses completos).")
-                }
-                val price = Calc.dieselNow(d.settings)
-                Hint("Gasóleo de referência agora: ${price?.let { fmtNum(it, 3) + " €/L" } ?: "sem preço (Definições)"}")
-                androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { kmDialog = cars.singleOrNull()?.id to null }) { Text("Registar km") }
-                    androidx.compose.material3.OutlinedButton(onClick = { showReadings = true }) { Text("Leituras (${d.km.size})") }
-                }
-            }
-        }
-        item {
-            InfoCard("Viagens longas") {
-                Hint("Os km destas viagens ficam nesses dias. Os restantes km entre duas leituras repartem-se por igual pelos dias.")
-                d.trips.sortedByDescending { it.from }.forEach { t ->
-                    Column(Modifier.fillMaxWidth().clickable { tripDialog = t }.padding(vertical = 4.dp)) {
-                        Text(t.name.ifBlank { "Viagem" }, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            (if (t.from == t.to) fmtDate(t.from) else "${fmtDate(t.from)} – ${fmtDate(t.to)}") + " · ${fmtInt(t.km)} km",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+            Card(
+                Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+            ) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val on = MaterialTheme.colorScheme.onPrimaryContainer
+                    Text("Poupança acumulada", color = on, style = MaterialTheme.typography.bodyMedium)
+                    Text(fmtEur(total), color = on, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
+                    if (withSaving > 0) {
+                        val complete = aggs.filter { it.second.saving != null && !it.second.kmPartial }.sumOf { it.second.saving ?: 0.0 }
+                        Text("≈ ${fmtEur0(complete / withSaving)} por mês ($withSaving meses completos)", color = on, style = MaterialTheme.typography.bodySmall)
+                    }
+                    val price = Calc.dieselNow(d.settings)
+                    Text("Gasóleo de referência hoje: ${price?.let { fmtNum(it, 3) + " €/L" } ?: "sem preço"}", color = on,
+                        style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { kmDialog = cars.singleOrNull()?.id to null }) { Text("Registar km") }
+                        androidx.compose.material3.OutlinedButton(onClick = { showReadings = true }) { Text("Leituras (${d.km.size})") }
                     }
                 }
-                androidx.compose.material3.OutlinedButton(onClick = { newTrip = true }) { Text("Adicionar viagem") }
             }
         }
         if (cars.isEmpty()) item { Hint("Não há carros elétricos ativos (Definições → Carros).") }
@@ -88,48 +90,94 @@ fun SavingsScreen(d: AppData) {
             CycleCard(d, cy, a) { kmDialog = cars.singleOrNull()?.id to null }
         }
         item {
-            Hint("A poupança de cada mês compara o custo dos carregamentos com o gasóleo que o carro de referência " +
-                "gastaria nos mesmos km. Cada período vai de 21 a 20, como a fatura da EDP. Podes registar os km em qualquer dia: " +
-                "os km de cada período calculam-se entre leituras («estimado» quando não há leitura perto do dia 20).")
+            Hint("Cada período vai de 21 a 20, como a fatura da EDP, e compara o que gastaste em eletricidade com o gasóleo " +
+                "que o carro antigo gastaria nos mesmos km. «≈» = km estimados entre leituras. Toca nos km para registar uma leitura.")
         }
     }
 
     kmDialog?.let { (carId, edit) -> KmDialog(d, carId, edit) { kmDialog = null } }
-    if (newTrip || tripDialog != null) TripDialog(d, tripDialog) { newTrip = false; tripDialog = null }
     if (showReadings) ReadingsDialog(d, onEdit = { r -> showReadings = false; kmDialog = r.carId to r }) { showReadings = false }
 }
 
 @Composable
 private fun CycleCard(d: AppData, cy: Cycle, m: Calc.Agg, onKm: () -> Unit) {
     val isCurrent = cy.key == Cycles.current(d.settings.cycleStartDay).key
-    InfoCard("${cy.title}${if (isCurrent) " (em curso)" else ""}") {
-        Hint(cy.label)
-        Column(Modifier.fillMaxWidth().clickable { onKm() }) {
-            val kmTxt = when {
-                m.km == null -> "registar →"
-                m.kmPartial -> "${m.km} km (até agora)"
-                m.kmEstimated -> "${m.km} km (estimado)"
-                else -> "${m.km} km"
+    Card(
+        Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(cy.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Hint(cy.label + if (isCurrent) " · em curso" else "")
+                }
+                m.saving?.let { v ->
+                    Box(
+                        Modifier.clip(RoundedCornerShape(50)).background(if (v >= 0) Palette.Teal50 else Palette.Red50)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text((if (v >= 0) "+" else "") + fmtEur0(v), color = if (v >= 0) Palette.Teal800 else Palette.Red600,
+                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
-            StatRow("Km", kmTxt, color = if (m.km == null) MaterialTheme.colorScheme.primary else Color.Unspecified)
+            // Gasóleo vs elétrico
+            val diesel = m.combustion
+            if (diesel != null && diesel > 0) {
+                val maxV = maxOf(diesel, m.costTotal).coerceAtLeast(0.01)
+                CompareBar("Gasóleo", diesel, maxV, Palette.Amber600)
+                CompareBar("Elétrico", m.costTotal, maxV, Palette.Teal400)
+            } else {
+                Text("Elétrico: ${fmtEur(m.costTotal)}", style = MaterialTheme.typography.bodyMedium)
+            }
+            // Indicadores
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val kmTxt = when {
+                    m.km == null -> "km?"
+                    m.kmPartial -> "${fmtInt(m.km)} km*"
+                    m.kmEstimated -> "≈${fmtInt(m.km)} km"
+                    else -> "${fmtInt(m.km)} km"
+                }
+                Pill(kmTxt, Modifier.weight(1f).clickable { onKm() })
+                Pill(m.kwhPer100?.let { fmtNum(it) + " kWh/100" } ?: "— kWh/100", Modifier.weight(1f))
+                Pill(m.eurPer100?.let { fmtNum(it, 2) + " €/100" } ?: "— €/100", Modifier.weight(1f))
+            }
+            val kwhTxt = buildString {
+                append(fmtKwh(m.kwhTotal))
+                if (m.kwhSolar > 0.05) append(" · ☀ ${fmtNum(m.kwhSolar)}")
+                if (m.kwhOut > 0) append(" · fora ${fmtNum(m.kwhOut)}")
+                m.fuelPrice?.let { append(" · gasóleo ${fmtNum(it, 3)} €/L") }
+            }
+            Hint(kwhTxt)
+            if (m.kmPartial) Hint("* até à última leitura de km.")
+            if (m.km == null) Hint("Regista os km para ver a poupança deste período.", warn = true)
+            if (m.suspect) Hint("Poucos kWh para estes km: falta algum carregamento fora?", warn = true)
+            if (m.split) Hint("Inclui carregamentos sem carro escolhido, divididos pelos km (estimado).", warn = true)
+            if (m.missingCost) Hint("Há carregamentos sem custo (falta o preço do kWh).", warn = true)
+            if (m.km != null && m.fuelPrice == null) Hint("Falta o preço do gasóleo para calcular a poupança.", warn = true)
         }
-        val kwhTxt = buildString {
-            append(fmtKwh(m.kwhTotal))
-            if (m.kwhSolar > 0.05) append(" · ☀ ${fmtNum(m.kwhSolar)}")
-            if (m.kwhOut > 0) append(" · fora ${fmtNum(m.kwhOut)}")
-        }
-        StatRow("Energia", kwhTxt)
-        StatRow("Custo elétrico", fmtEur(m.costTotal))
-        m.combustion?.let {
-            StatRow("Em gasóleo (${m.refLabel} · ${fmtNum(m.fuelPrice ?: 0.0, 3)} €/L do mês)", fmtEur(it))
-        }
-        m.saving?.let { StatRow("Poupança", fmtEur(it), bold = true, color = if (it >= 0) Green else MaterialTheme.colorScheme.error) }
-        if (m.eurPer100 != null) StatRow("Custo por 100 km", "${fmtEur(m.eurPer100)} · ${fmtNum(m.kwhPer100 ?: 0.0)} kWh")
-        if (m.suspect) Hint("Poucos kWh para estes km: falta algum carregamento fora?", warn = true)
-        if (m.split) Hint("Inclui carregamentos sem carro escolhido, divididos pelos km (estimado). Escolhe o carro em Energia.", warn = true)
-        if (m.missingCost) Hint("Há carregamentos sem custo (falta o preço do kWh).", warn = true)
-        if (m.km != null && m.fuelPrice == null) Hint("Falta o preço do gasóleo para calcular a poupança.", warn = true)
     }
+}
+
+@Composable
+private fun CompareBar(label: String, v: Double, max: Double, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.width(72.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box(Modifier.weight(1f).height(14.dp)) {
+            Box(Modifier.fillMaxWidth((v / max).toFloat().coerceIn(0.02f, 1f)).height(14.dp).clip(RoundedCornerShape(7.dp)).background(color))
+        }
+        Text(fmtEur(v), Modifier.width(84.dp), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+            textAlign = androidx.compose.ui.text.style.TextAlign.End)
+    }
+}
+
+@Composable
+private fun Pill(text: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier.clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold) }
 }
 
 @Composable
@@ -207,48 +255,3 @@ private fun ReadingsDialog(d: AppData, onEdit: (KmReading) -> Unit, onClose: () 
     )
 }
 
-@Composable
-private fun TripDialog(d: AppData, edit: Trip?, onClose: () -> Unit) {
-    val ctx = LocalContext.current
-    val cars = d.cars.filter { it.active }.ifEmpty { d.cars }
-    var carId by remember { mutableStateOf(edit?.carId ?: cars.firstOrNull()?.id ?: "") }
-    var name by remember { mutableStateOf(edit?.name ?: "") }
-    var from by remember { mutableStateOf(fmtDate(edit?.from ?: System.currentTimeMillis())) }
-    var to by remember { mutableStateOf(fmtDate(edit?.to ?: System.currentTimeMillis())) }
-    var km by remember { mutableStateOf(edit?.km?.toString() ?: "") }
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text(if (edit == null) "Nova viagem" else "Editar viagem") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (cars.size > 1) ChipChoice(cars.map { it.id }, carId, { id -> cars.first { it.id == id }.name }) { carId = it }
-                TextField1("Destino (ex.: Algarve)", name, { name = it })
-                DateField("Primeiro dia", from, { from = it })
-                DateField("Último dia", to, { to = it })
-                NumField("Km da viagem (ida e volta)", km, { km = it.filter { c -> c.isDigit() } }, decimal = false)
-                Hint("Conta só os km da viagem; o dia a dia continua a ser repartido pelos dias.")
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = save@{
-                val a = parseDate(from); val b = parseDate(to); val k = km.toIntOrNull()
-                if (a == null || b == null || b.isBefore(a) || k == null || k <= 0) {
-                    android.widget.Toast.makeText(ctx, "Confirma as datas e os km.", android.widget.Toast.LENGTH_LONG).show()
-                    return@save
-                }
-                val t = Trip(edit?.id ?: newId(), carId, name.trim(), a.toMillis(), b.toMillis(), k)
-                Store.update { x -> x.copy(trips = x.trips.filter { it.id != t.id } + t) }
-                onClose()
-            }) { Text("Guardar") }
-        },
-        dismissButton = {
-            Row {
-                if (edit != null) TextButton(onClick = {
-                    Store.update { x -> x.copy(trips = x.trips.filter { it.id != edit.id }) }
-                    onClose()
-                }) { Text("Apagar", color = MaterialTheme.colorScheme.error) }
-                TextButton(onClick = onClose) { Text("Cancelar") }
-            }
-        },
-    )
-}

@@ -71,11 +71,13 @@ fun EnergyScreen(d: AppData) {
     var detail by remember { mutableStateOf<Session?>(null) }
 
     var open by remember { mutableStateOf(setOf<String>()) }
+    var src by remember { mutableStateOf("todos") } // todos / casa / fora
+    fun pick(x: Session) = when (src) { "casa" -> x.source != "FORA"; "fora" -> x.source == "FORA"; else -> true }
     val sd = d.settings.cycleStartDay
     val current = Cycles.current(sd).key
     val elec = d.cars.filter { it.active && it.type == CarType.ELETRICO }
     val cycles = Cycles.all(d)
-    val maxKwh = cycles.maxOfOrNull { cy -> d.sessions.filter { cy.contains(it.start) }.sumOf { it.kwh } }?.coerceAtLeast(1.0) ?: 1.0
+    val maxKwh = cycles.maxOfOrNull { cy -> d.sessions.filter { cy.contains(it.start) && pick(it) }.sumOf { it.kwh } }?.coerceAtLeast(1.0) ?: 1.0
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -109,13 +111,22 @@ fun EnergyScreen(d: AppData) {
             }
         }
         item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("todos" to "Todos", "casa" to "Casa (V2C)", "fora" to "Fora").forEach { (k, l) ->
+                    androidx.compose.material3.FilterChip(selected = src == k, onClick = { src = k }, label = { Text(l) })
+                }
+            }
+        }
+        item {
             if (d.settings.lastSync > 0) Hint("Última sincronização ${fmtDateTime(d.settings.lastSync)}: ${d.settings.lastSyncMsg}")
             else if (d.settings.apiKey.isBlank()) Hint("Põe o token da V2C em Definições para ver os carregamentos.", warn = true)
         }
-        if (d.sessions.isEmpty()) item { Hint("Ainda não há carregamentos.") }
+        if (d.sessions.none { pick(it) }) item {
+            Hint(if (src == "fora") "Ainda não há carregamentos fora. Toca em «Fora» para ler prints ou registar à mão." else "Ainda não há carregamentos.")
+        }
         cycles.forEach { cy ->
-            val list = d.sessions.filter { cy.contains(it.start) }.sortedByDescending { it.start }
-            if (list.isEmpty() && cy.key != current) return@forEach
+            val list = d.sessions.filter { cy.contains(it.start) && pick(it) }.sortedByDescending { it.start }
+            if (list.isEmpty() && (cy.key != current || src == "fora")) return@forEach
             val isOpen = cy.key in open
             item(key = "cy-" + cy.key) {
                 PeriodCard(cy, list, d, isOpen, cy.key == current, maxKwh) {
@@ -196,7 +207,7 @@ private fun SessionRow(s: Session, d: AppData, showCar: Boolean, onClick: () -> 
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (s.source == "FORA") fmtDate(s.start) else fmtDateTime(s.start),
+                    if (s.source == "FORA" && s.end == s.start) fmtDate(s.start) else fmtDateTime(s.start),
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.weight(1f),
                 )
