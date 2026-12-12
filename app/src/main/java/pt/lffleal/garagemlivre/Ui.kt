@@ -233,22 +233,45 @@ object UpdateState {
 @Composable
 fun UpdateDialog(r: Updater.Release) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var frac by remember { mutableStateOf(-1f) }
+    var err by remember { mutableStateOf("") }
     AlertDialog(
-        onDismissRequest = { UpdateState.dismissed.value = true },
+        onDismissRequest = { if (!busy) UpdateState.dismissed.value = true },
         title = { Text("Nova versão ${r.version}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Tens a ${BuildConfig.VERSION_NAME}. Carrega em Descarregar, abre o ficheiro quando terminar e instala por cima: mantém todos os dados.")
-                if (r.notes.isNotBlank()) Hint(r.notes.take(600))
+                Text("Tens a ${BuildConfig.VERSION_NAME}. Carrega em Atualizar: a app descarrega e abre o ecrã de instalação. Os dados mantêm-se.")
+                if (busy) {
+                    if (frac >= 0f) androidx.compose.material3.LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth())
+                    else androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+                if (err.isNotBlank()) Hint(err, warn = true)
+                if (r.notes.isNotBlank() && !busy) Hint(r.notes.take(600))
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                Updater.openDownload(ctx, r)
-                UpdateState.dismissed.value = true
-            }) { Text("Descarregar") }
+            TextButton(enabled = !busy, onClick = {
+                busy = true; err = ""; frac = -1f
+                scope.launch {
+                    val apk = withContext(Dispatchers.IO) {
+                        runCatching { Updater.download(ctx, r) { f -> frac = f } }
+                    }
+                    busy = false
+                    apk.onSuccess { f ->
+                        runCatching { Updater.install(ctx, f) }.onFailure { e -> err = "Não abriu o instalador (${e.message}). Tenta «Pelo browser»." }
+                            .onSuccess { UpdateState.dismissed.value = true }
+                    }.onFailure { e -> err = "Falhou o download (${e.message}). Tenta outra vez ou «Pelo browser»." }
+                }
+            }) { Text("Atualizar") }
         },
-        dismissButton = { TextButton(onClick = { UpdateState.dismissed.value = true }) { Text("Depois") } },
+        dismissButton = {
+            Row {
+                if (err.isNotBlank()) TextButton(onClick = { Updater.openDownload(ctx, r); UpdateState.dismissed.value = true }) { Text("Pelo browser") }
+                TextButton(enabled = !busy, onClick = { UpdateState.dismissed.value = true }) { Text("Depois") }
+            }
+        },
     )
 }
 
