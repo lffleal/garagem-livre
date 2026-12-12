@@ -82,6 +82,17 @@ object V2c {
         call("GET", "/stadistic/global/me?endChargeDateStart=${enc(fmtParam(from, fmt, false))}" +
             "&endChargeDateEnd=${enc(fmtParam(to, fmt, true))}", apiKey)
     fun statsDevice(apiKey: String, deviceId: String): String = call("GET", "/stadistic/device?deviceId=${enc(deviceId)}", apiKey)
+
+    /** Carregamentos do carregador entre duas datas (AAAA-MM-DD). A V2C devolve no máximo 5 por pedido. */
+    fun statsDeviceRange(apiKey: String, deviceId: String, from: java.time.LocalDate, to: java.time.LocalDate): String =
+        call("GET", "/stadistic/device?deviceId=${enc(deviceId)}&chargeDateStart=$from&chargeDateEnd=$to", apiKey)
+
+    /** Número de registos na resposta (contam também as ligações sem energia, que ocupam lugar nos 5). */
+    fun itemCount(body: String): Int = when (val n = parse(body)) {
+        is JSONArray -> n.length()
+        is JSONObject -> n.optJSONArray("data")?.length() ?: 1
+        else -> 0
+    }
     fun reported(apiKey: String, deviceId: String): String = call("GET", "/device/reported?deviceId=${enc(deviceId)}", apiKey)
 
     // ---------- leitura tolerante do JSON ----------
@@ -140,7 +151,31 @@ object V2c {
     private val SOLAR = listOf("fv", "solar", "sun", "photovolt", "pv")
 
     /** Transforma um objeto JSON numa sessão, se tiver energia e uma data. */
+    /**
+     * Formato real das estatísticas V2C (confirmado em dez/2026):
+     * {"id":41931608,"deviceId":"MFC8DB","startChargeDate":"2026-12-11T21:37:51","endChargeDate":"…",
+     *  "energy":17.898,"cost":3.12573,"costFv":3.12573,"coCost":5.54652,…}
+     * cost = custo sem sol; costFv = custo depois do sol (o que se pagou). A diferença é a poupança solar,
+     * e daí sai a energia que veio do sol: energy × (1 − costFv / cost).
+     */
+    private fun v2cSession(o: JSONObject, deviceId: String, carId: String): Session? {
+        if (!o.has("energy") || !o.has("startChargeDate")) return null
+        val kwh = num(o.opt("energy")) ?: return null
+        if (kwh < 0.05) return null
+        val start = parseTime(o.opt("startChargeDate")) ?: return null
+        val end = parseTime(o.opt("endChargeDate")) ?: start
+        val cost = num(o.opt("cost"))
+        val costFv = num(o.opt("costFv"))
+        val solar = if (cost != null && costFv != null && cost > 0.0001) (kwh * (1 - costFv / cost)).coerceIn(0.0, kwh) else null
+        val id = o.opt("id")?.toString()?.takeIf { it.isNotBlank() && it != "null" } ?: "$deviceId-$start"
+        return Session(
+            id = "v2c-$id", carId = carId, start = start, end = maxOf(end, start), kwh = kwh,
+            kwhSolar = solar, v2cCost = costFv ?: cost, source = "CASA", raw = o.toString(2),
+        )
+    }
+
     fun toSession(o: JSONObject, deviceId: String, carId: String): Session? {
+        if (o.has("startChargeDate")) return v2cSession(o, deviceId, carId)
         val energyKey = keyMatch(
             o,
             exact = listOf("energy", "energia", "kwh", "chargeenergy", "totalenergy", "energycharged", "chargedenergy"),
@@ -219,52 +254,73 @@ object Sync {
         news.filter { !it.assigned && it.start >= recent }.sortedBy { it.start }.takeLast(3).forEach { Notif.askCar(ctx, it, cars) }
     }
 
+    /** Marca da forma de importar: se mudar, a app volta a ir buscar o histórico todo uma vez. */
+    private const val HISTORY_V = "device-semanas-1"
+    private const val PAGE = 5          // a V2C devolve no máximo 5 carregamentos por pedido
+    private const val MAX_CALLS = 400   // limite diário da V2C: 1000 pedidos
+
     /**
-     * Vai buscar os carregamentos desde [from] (ex.: dia da compra), mês a mês.
-     * Primeiro descobre que formato de data a V2C aceita: um formato só serve se devolver
-     * carregamentos que caem dentro do intervalo pedido.
+     * Junta todos os carregamentos entre [from] e [to]. Pede por semanas; se uma semana vier cheia (5),
+     * parte-a ao meio até cada pedido trazer menos de 5 (ou ser um só dia).
      */
-    fun importHistory(from: java.time.LocalDate): String {
+    private fun fetchRange(
+        key: String, device: String, carId: String,
+        from: java.time.LocalDate, to: java.time.LocalDate,
+        out: MutableList<Session>, calls: IntArray, raw: StringBuilder,
+    ) {
+        if (calls[0] >= MAX_CALLS || from.isAfter(to)) return
+        calls[0]++
+        val body = V2c.statsDeviceRange(key, device, from, to)
+        if (raw.isEmpty() || V2c.sessionsIn(body, device, carId).isNotEmpty()) { raw.setLength(0); raw.append(body) }
+        if (V2c.itemCount(body) >= PAGE && from.isBefore(to)) {
+            val days = java.time.temporal.ChronoUnit.DAYS.between(from, to)
+            val mid = from.plusDays(days / 2)
+            fetchRange(key, device, carId, from, mid, out, calls, raw)
+            fetchRange(key, device, carId, mid.plusDays(1), to, out, calls, raw)
+        } else {
+            out.addAll(V2c.sessionsIn(body, device, carId))
+        }
+    }
+
+    private fun device(key: String): String {
+        val d = Store.current.settings.deviceId
+        if (d.isNotBlank()) return d
+        val found = V2c.deviceIds(key).firstOrNull() ?: throw V2c.ApiException("Não encontrei nenhum carregador nesta conta V2C.")
+        Store.update { it.copy(settings = it.settings.copy(deviceId = found)) }
+        return found
+    }
+
+    /** Vai buscar os carregamentos de [from] até hoje, semana a semana. Devolve (novos, lidos, pedidos). */
+    private fun pull(ctx: Context?, from: java.time.LocalDate, ask: Boolean): Triple<Int, Int, Int> {
         val d = Store.current
         val key = d.settings.apiKey.trim()
-        if (key.isEmpty()) return "Falta o token da V2C."
-        val car = d.cars.firstOrNull { it.active && it.type == CarType.ELETRICO } ?: return "Não há carro elétrico ativo."
-        val device = d.settings.deviceId.ifBlank { runCatching { V2c.deviceIds(key).firstOrNull() }.getOrNull() ?: "" }
+        val car = d.cars.firstOrNull { it.active && it.type == CarType.ELETRICO }
+            ?: throw V2c.ApiException("Não há nenhum carro elétrico ativo.")
+        val dev = device(key)
         val today = java.time.LocalDate.now(ZONE)
-        val msg = try {
-            // Talvez o pedido sem filtros já traga tudo.
-            val all = V2c.statsGlobal(key)
-            val plain = V2c.sessionsIn(all, device, car.id)
-            var added = merge(plain, all).size
-            val covered = plain.minOfOrNull { it.start }?.let { it <= from.plusDays(3).toMillis() } == true
+        val found = ArrayList<Session>()
+        val calls = IntArray(1)
+        val raw = StringBuilder()
+        var w = from
+        while (!w.isAfter(today) && calls[0] < MAX_CALLS) {
+            val end = minOf(w.plusDays(6), today)
+            fetchRange(key, dev, car.id, w, end, found, calls, raw)
+            w = end.plusDays(1)
+        }
+        val unique = found.associateBy { it.id }.values.toList()
+        val news = merge(unique, raw.toString())
+        if (ask) askCar(ctx, news)
+        return Triple(news.size, unique.size, calls[0])
+    }
 
-            var fmtOk = d.settings.historyFmt
-            var calls = 1
-            if (!covered) {
-                var m = from
-                while (!m.isAfter(today) && calls < 60) {
-                    val end = minOf(m.plusMonths(1).minusDays(1), today)
-                    val fromMs = m.toMillis(); val toMs = end.plusDays(1).toMillis()
-                    val formats = if (fmtOk.isNotBlank()) listOf(fmtOk) else V2c.DATE_FORMATS
-                    for (f in formats) {
-                        calls++
-                        val body = runCatching { V2c.statsGlobalRange(key, m, end, f) }.getOrNull() ?: continue
-                        val got = V2c.sessionsIn(body, device, car.id)
-                        val inside = got.filter { it.start in (fromMs - 86_400_000L)..(toMs + 86_400_000L) }
-                        // Formato certo: tudo o que veio está dentro do mês pedido.
-                        if (got.isNotEmpty() && inside.size == got.size) {
-                            fmtOk = f
-                            added += merge(got, body).size
-                            break
-                        }
-                        if (fmtOk.isNotBlank()) { added += merge(inside, body).size; break }
-                    }
-                    m = end.plusDays(1)
-                }
-            }
-            Store.update { it.copy(settings = it.settings.copy(historyFmt = fmtOk, historyFrom = from.toMillis())) }
+    /** Importa tudo desde [from] (dia em que chegou o carro). */
+    fun importHistory(from: java.time.LocalDate, ctx: Context? = null): String {
+        if (Store.current.settings.apiKey.isBlank()) return "Falta o token da V2C."
+        val msg = try {
+            val (added, read, calls) = pull(ctx, from, ask = false)
+            Store.update { it.copy(settings = it.settings.copy(historyFrom = from.toMillis(), historyFmt = HISTORY_V)) }
             val oldest = Store.current.sessions.filter { it.source == "CASA" }.minOfOrNull { it.start }
-            "$added carregamento(s) importado(s). O mais antigo é de ${oldest?.let { fmtDate(it) } ?: "—"}."
+            "$added novo(s) de $read lidos em $calls pedidos. O mais antigo é de ${oldest?.let { fmtDate(it) } ?: "—"}."
         } catch (e: Exception) {
             "Erro: ${e.message ?: e.javaClass.simpleName}"
         }
@@ -272,42 +328,29 @@ object Sync {
         return msg
     }
 
-    /** Vai à V2C, junta sessões novas e atualiza as existentes. Devolve a mensagem de estado. */
+    /** Sincronização normal: os últimos dias (desde o último carregamento conhecido, com margem). */
     fun run(ctx: Context? = null): String {
-        val d = Store.current
-        val key = d.settings.apiKey.trim()
-        if (key.isEmpty()) return "Falta o token da V2C (Definições)."
-        val car = d.cars.firstOrNull { it.active && it.type == CarType.ELETRICO }
-            ?: return "Não há nenhum carro elétrico ativo."
+        val s = Store.current.settings
+        if (s.apiKey.isBlank()) return "Falta o token da V2C (Definições)."
+        // Primeira vez: o histórico todo desde a chegada do carro.
+        if (s.historyFrom == 0L || s.historyFmt != HISTORY_V) {
+            val m = importHistory(historyStart(), ctx)
+            Store.update { it.copy(settings = it.settings.copy(lastSync = System.currentTimeMillis(), lastSyncMsg = m)) }
+            return m
+        }
+        val last = Store.current.sessions.filter { it.source == "CASA" }.maxOfOrNull { it.start }
+        val from = (last?.toDate() ?: java.time.LocalDate.now(ZONE).minusDays(14)).minusDays(2)
         val msg = try {
-            var device = d.settings.deviceId
-            if (device.isBlank()) {
-                device = V2c.deviceIds(key).firstOrNull() ?: throw V2c.ApiException("Não encontrei nenhum carregador nesta conta V2C.")
-                Store.update { it.copy(settings = it.settings.copy(deviceId = device)) }
-            }
-            var raw = V2c.statsGlobal(key)
-            var found = V2c.sessionsIn(raw, device, car.id)
-            if (found.isEmpty()) {
-                raw = V2c.statsDevice(key, device)
-                found = V2c.sessionsIn(raw, device, car.id)
-            }
-            val news = merge(found, raw)
-            askCar(ctx, news)
-            val added = news.size
+            val (added, read, _) = pull(ctx, from, ask = true)
             when {
-                found.isEmpty() -> "Ligação OK, mas não reconheci carregamentos na resposta. Envia-me os Dados em bruto."
-                added == 0 -> "Sem carregamentos novos (${found.size} lidos)."
-                else -> "$added carregamento(s) novo(s)."
+                added > 0 -> "$added carregamento(s) novo(s)."
+                read > 0 -> "Sem carregamentos novos ($read lidos)."
+                else -> "Ligação OK, sem carregamentos nos últimos dias."
             }
         } catch (e: Exception) {
             "Erro: ${e.message ?: e.javaClass.simpleName}"
         }
         Store.update { it.copy(settings = it.settings.copy(lastSync = System.currentTimeMillis(), lastSyncMsg = msg)) }
-        // Na primeira ligação que corre bem, vai buscar sozinha todo o histórico desde a compra do carro.
-        if (!msg.startsWith("Erro") && Store.current.settings.historyFrom == 0L) {
-            val hist = importHistory(historyStart())
-            return "$msg Histórico: $hist"
-        }
         return msg
     }
 

@@ -65,7 +65,8 @@ fun SavingsScreen(d: AppData) {
         }
         item {
             Hint("A poupança de cada mês compara o custo dos carregamentos com o gasóleo que o carro de referência " +
-                "gastaria nos mesmos km. A primeira leitura de km serve de ponto de partida.")
+                "gastaria nos mesmos km. Cada período vai de 21 a 20, como a fatura da EDP. Podes registar os km em qualquer dia: " +
+                "os km de cada período calculam-se entre leituras («estimado» quando não há leitura perto do dia 20).")
         }
     }
 
@@ -76,7 +77,7 @@ fun SavingsScreen(d: AppData) {
 @Composable
 private fun CycleCard(d: AppData, cy: Cycle, cars: List<Car>, onKm: (String) -> Unit) {
     val isCurrent = cy.key == Cycles.current(d.settings.cycleStartDay).key
-    InfoCard("${cy.monthName}${if (isCurrent) " (em curso)" else ""}") {
+    InfoCard("${cy.title}${if (isCurrent) " (em curso)" else ""}") {
         Hint(cy.label)
         cars.forEachIndexed { i, car ->
             if (i > 0) HorizontalDivider()

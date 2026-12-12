@@ -47,6 +47,14 @@ data class Cycle(val key: String, val start: LocalDate, val end: LocalDate) {
             val n = ym.month.getDisplayName(java.time.format.TextStyle.FULL, PT)
             return n.replaceFirstChar { it.uppercase(PT) } + " " + ym.year
         }
+    /** Título com os dois meses do período, ex.: "Jul – Ago 2026" (21 jul a 20 ago). */
+    val title: String
+        get() {
+            fun m(d: LocalDate) = d.month.getDisplayName(java.time.format.TextStyle.SHORT, PT).replace(".", "")
+                .replaceFirstChar { it.uppercase(PT) }
+            return if (start.year == end.year) "${m(start)} – ${m(end)} ${end.year}"
+            else "${m(start)} ${start.year} – ${m(end)} ${end.year}"
+        }
     fun contains(d: LocalDate) = !d.isBefore(start) && !d.isAfter(end)
     fun contains(ms: Long) = contains(ms.toDate())
     fun prev(startDay: Int) = Cycles.ofKey(YearMonth.parse(key).minusMonths(1).toString(), startDay)
