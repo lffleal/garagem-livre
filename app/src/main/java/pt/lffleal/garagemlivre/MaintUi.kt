@@ -144,7 +144,7 @@ private fun RecordDialog(d: AppData, item: MaintItem, rec: MaintRecord?, onClose
         title = { Text(item.name) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextField1("Data (dd/mm/aaaa)", date, { date = it })
+                DateField("Data", date, { date = it })
                 NumField("Km", km, { km = it.filter { c -> c.isDigit() } }, decimal = false)
                 NumField("Custo (€)", cost, { cost = it })
                 TextField1("Oficina / loja", place, { place = it })

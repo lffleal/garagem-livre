@@ -94,7 +94,7 @@ class CarFields(car: Car?, defaults: Boolean) {
 fun CarFieldsUi(f: CarFields, isNew: Boolean) {
     TextField1("Nome do carro (ex.: VW ID.3 ou VW ID. Cross)", f.name, { f.name = it })
     ChipChoice(CarType.entries.toList(), f.type, { it.label }) { f.type = it }
-    TextField1("Dia em que o recebeste (dd/mm/aaaa)", f.since, { f.since = it })
+    DateField("Dia em que o recebeste", f.since, { f.since = it })
     if (isNew) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             NumField("Km nesse dia", f.kmSince, { f.kmSince = it.filter { c -> c.isDigit() } }, decimal = false, modifier = Modifier.weight(1f))

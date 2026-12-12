@@ -22,6 +22,14 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.rememberDatePickerState
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 import androidx.compose.material.icons.filled.ElectricCar
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Settings
@@ -279,3 +287,45 @@ fun <T> ChipChoice(options: List<T>, selected: T, label: (T) -> String, onSelect
 }
 
 fun Double?.str(dec: Int = 2): String = if (this == null) "" else fmtNum(this, dec)
+
+/**
+ * Campo de data: mostra dd/mm/aaaa e, ao tocar, abre o calendário para escolher o dia.
+ * O valor continua a ser texto "dd/mm/aaaa" (vazio = sem data).
+ */
+@Composable
+fun DateField(label: String, value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier.fillMaxWidth()) {
+    var open by remember { mutableStateOf(false) }
+    Box(modifier) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = {},
+            readOnly = true,
+            label = { Text(label) },
+            singleLine = true,
+            trailingIcon = { Icon(Icons.Filled.CalendarMonth, contentDescription = "Escolher dia") },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        // Camada por cima do campo: qualquer toque abre o calendário.
+        Box(Modifier.matchParentSize().clickable { open = true })
+    }
+    if (open) {
+        val initial = parseDate(value) ?: LocalDate.now(ZONE)
+        // O calendário do Material trabalha em milissegundos UTC à meia-noite.
+        val state = rememberDatePickerState(initialSelectedDateMillis = initial.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
+        DatePickerDialog(
+            onDismissRequest = { open = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.selectedDateMillis?.let { ms ->
+                        val d = Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate()
+                        onChange(fmtDate(d.toMillis()))
+                    }
+                    open = false
+                }) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { open = false }) { Text("Cancelar") } },
+        ) {
+            DatePicker(state = state)
+        }
+    }
+}

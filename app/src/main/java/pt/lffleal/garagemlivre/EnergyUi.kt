@@ -248,7 +248,7 @@ private fun OutsideDialog(d: AppData, edit: Session?, sharedUri: Uri? = null, on
                 if (readMsg.isNotBlank()) Hint(readMsg)
                 else Hint("Lê um print ou a fatura em PDF, ou preenche à mão aqui em baixo. Também podes partilhar o print/PDF de outra app para a Garagem Livre.")
                 Text("Dados do carregamento", fontWeight = FontWeight.SemiBold)
-                TextField1("Data (dd/mm/aaaa)", date, { date = it })
+                DateField("Data", date, { date = it })
                 NumField("kWh carregados", kwh, { kwh = it })
                 NumField("Total pago (€)", eur, { eur = it })
                 TextField1("Onde (ex.: Atlante Penafiel)", note, { note = it })

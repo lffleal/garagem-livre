@@ -102,7 +102,7 @@ fun SettingsScreen(d: AppData) {
         item {
             InfoCard("Histórico da V2C") {
                 Hint("Vai buscar os carregamentos antigos, mês a mês, desde a data indicada (dia em que recebeste o carro).")
-                TextField1("Desde (dd/mm/aaaa)", histFrom, { histFrom = it })
+                DateField("Desde", histFrom, { histFrom = it })
                 OutlinedButton(enabled = !busy && s.apiKey.isNotBlank(), onClick = imp@{
                     val day = parseDate(histFrom) ?: run { toast("Data inválida."); return@imp }
                     busy = true

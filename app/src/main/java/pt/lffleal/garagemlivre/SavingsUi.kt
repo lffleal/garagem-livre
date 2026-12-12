@@ -129,7 +129,7 @@ fun KmDialog(d: AppData, carIdIn: String?, edit: KmReading?, onClose: () -> Unit
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (cars.size > 1) ChipChoice(cars.map { it.id }, carId, { id -> cars.first { it.id == id }.name }) { carId = it }
-                TextField1("Data da leitura (dd/mm/aaaa)", date, { date = it })
+                DateField("Data da leitura", date, { date = it })
                 NumField("Conta-quilómetros (km)", km, { km = it.filter { c -> c.isDigit() } }, decimal = false)
                 last?.let { Hint("Última leitura: ${it.km} km a ${fmtDate(Calc.kmDate(it, sd))}.") }
                 Hint("Para os meses desde a compra, regista também os km da entrega (ex.: 21/07/2026).")
