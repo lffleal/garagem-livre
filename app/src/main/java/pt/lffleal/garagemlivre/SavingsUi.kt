@@ -6,6 +6,8 @@ import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,6 +39,8 @@ import java.time.LocalDate
 fun SavingsScreen(d: AppData) {
     var kmDialog by remember { mutableStateOf<Pair<String?, KmReading?>?>(null) } // (carId, leitura a editar)
     var showReadings by remember { mutableStateOf(false) }
+    var tripDialog by remember { mutableStateOf<Trip?>(null) }
+    var newTrip by remember { mutableStateOf(false) }
     val cars = CarFilter.cars(d)
     val cycles = Cycles.all(d)
     val aggs = cycles.map { it to Calc.agg(d, cars, it) }
@@ -64,6 +68,21 @@ fun SavingsScreen(d: AppData) {
                 }
             }
         }
+        item {
+            InfoCard("Viagens longas") {
+                Hint("Os km destas viagens ficam nesses dias. Os restantes km entre duas leituras repartem-se por igual pelos dias.")
+                d.trips.sortedByDescending { it.from }.forEach { t ->
+                    Column(Modifier.fillMaxWidth().clickable { tripDialog = t }.padding(vertical = 4.dp)) {
+                        Text(t.name.ifBlank { "Viagem" }, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            (if (t.from == t.to) fmtDate(t.from) else "${fmtDate(t.from)} – ${fmtDate(t.to)}") + " · ${fmtInt(t.km)} km",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                androidx.compose.material3.OutlinedButton(onClick = { newTrip = true }) { Text("Adicionar viagem") }
+            }
+        }
         if (cars.isEmpty()) item { Hint("Não há carros elétricos ativos (Definições → Carros).") }
         items(aggs, key = { it.first.key }) { (cy, a) ->
             CycleCard(d, cy, a) { kmDialog = cars.singleOrNull()?.id to null }
@@ -76,6 +95,7 @@ fun SavingsScreen(d: AppData) {
     }
 
     kmDialog?.let { (carId, edit) -> KmDialog(d, carId, edit) { kmDialog = null } }
+    if (newTrip || tripDialog != null) TripDialog(d, tripDialog) { newTrip = false; tripDialog = null }
     if (showReadings) ReadingsDialog(d, onEdit = { r -> showReadings = false; kmDialog = r.carId to r }) { showReadings = false }
 }
 
@@ -184,5 +204,51 @@ private fun ReadingsDialog(d: AppData, onEdit: (KmReading) -> Unit, onClose: () 
             }
         },
         confirmButton = { TextButton(onClick = onClose) { Text("Fechar") } },
+    )
+}
+
+@Composable
+private fun TripDialog(d: AppData, edit: Trip?, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val cars = d.cars.filter { it.active }.ifEmpty { d.cars }
+    var carId by remember { mutableStateOf(edit?.carId ?: cars.firstOrNull()?.id ?: "") }
+    var name by remember { mutableStateOf(edit?.name ?: "") }
+    var from by remember { mutableStateOf(fmtDate(edit?.from ?: System.currentTimeMillis())) }
+    var to by remember { mutableStateOf(fmtDate(edit?.to ?: System.currentTimeMillis())) }
+    var km by remember { mutableStateOf(edit?.km?.toString() ?: "") }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(if (edit == null) "Nova viagem" else "Editar viagem") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (cars.size > 1) ChipChoice(cars.map { it.id }, carId, { id -> cars.first { it.id == id }.name }) { carId = it }
+                TextField1("Destino (ex.: Algarve)", name, { name = it })
+                DateField("Primeiro dia", from, { from = it })
+                DateField("Último dia", to, { to = it })
+                NumField("Km da viagem (ida e volta)", km, { km = it.filter { c -> c.isDigit() } }, decimal = false)
+                Hint("Conta só os km da viagem; o dia a dia continua a ser repartido pelos dias.")
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = save@{
+                val a = parseDate(from); val b = parseDate(to); val k = km.toIntOrNull()
+                if (a == null || b == null || b.isBefore(a) || k == null || k <= 0) {
+                    android.widget.Toast.makeText(ctx, "Confirma as datas e os km.", android.widget.Toast.LENGTH_LONG).show()
+                    return@save
+                }
+                val t = Trip(edit?.id ?: newId(), carId, name.trim(), a.toMillis(), b.toMillis(), k)
+                Store.update { x -> x.copy(trips = x.trips.filter { it.id != t.id } + t) }
+                onClose()
+            }) { Text("Guardar") }
+        },
+        dismissButton = {
+            Row {
+                if (edit != null) TextButton(onClick = {
+                    Store.update { x -> x.copy(trips = x.trips.filter { it.id != edit.id }) }
+                    onClose()
+                }) { Text("Apagar", color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = onClose) { Text("Cancelar") }
+            }
+        },
     )
 }

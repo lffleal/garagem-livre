@@ -45,6 +45,12 @@ data class Session(
  */
 data class KmReading(val id: String, val carId: String, val cycleKey: String, val date: Long, val km: Int)
 
+/**
+ * Viagem longa: os seus km ficam nesses dias; o resto dos km entre duas leituras reparte-se por igual pelos dias.
+ * [from] e [to] = início do primeiro e do último dia.
+ */
+data class Trip(val id: String, val carId: String, val name: String, val from: Long, val to: Long, val km: Int)
+
 data class MaintItem(val id: String, val carId: String, val name: String, val everyKm: Int?, val everyMonths: Int?)
 
 data class MaintRecord(
@@ -88,6 +94,8 @@ data class Settings(
     val notifiedUpdate: String = "",
     /** A configuração inicial (carro, carregador, preço) já foi feita. */
     val setupDone: Boolean = false,
+    /** As viagens de agosto de 2026 já foram postas uma vez (o utilizador pode alterá-las ou apagá-las). */
+    val tripsSeeded: Boolean = false,
 )
 
 data class AppData(
@@ -95,6 +103,7 @@ data class AppData(
     val cars: List<Car> = emptyList(),
     val sessions: List<Session> = emptyList(),
     val km: List<KmReading> = emptyList(),
+    val trips: List<Trip> = emptyList(),
     val maintItems: List<MaintItem> = emptyList(),
     val maintRecords: List<MaintRecord> = emptyList(),
     /** Preço do gasóleo fixado à mão para um ciclo (sobrepõe-se ao cálculo). */
@@ -134,7 +143,7 @@ object Json {
             .put("lastSync", s.lastSync).put("lastSyncMsg", s.lastSyncMsg).put("lastRaw", s.lastRaw)
             .put("historyFrom", s.historyFrom).put("historyFmt", s.historyFmt).put("historyMsg", s.historyMsg)
             .put("cycleStartDay", s.cycleStartDay)
-            .put("notifiedKm", s.notifiedKm).put("notifiedFora", s.notifiedFora).put("notifiedMaint", s.notifiedMaint).put("notifiedUpdate", s.notifiedUpdate).put("setupDone", s.setupDone))
+            .put("notifiedKm", s.notifiedKm).put("notifiedFora", s.notifiedFora).put("notifiedMaint", s.notifiedMaint).put("notifiedUpdate", s.notifiedUpdate).put("setupDone", s.setupDone).put("tripsSeeded", s.tripsSeeded))
         o.put("cars", JSONArray(d.cars.map {
             JSONObject().put("id", it.id).put("name", it.name).put("type", it.type.name)
                 .put("refName", it.refName).put("refConsumption", it.refConsumption).put("active", it.active)
@@ -148,6 +157,9 @@ object Json {
         o.put("km", JSONArray(d.km.map {
             JSONObject().put("id", it.id).put("carId", it.carId).put("cycleKey", it.cycleKey)
                 .put("date", it.date).put("km", it.km)
+        }))
+        o.put("trips", JSONArray(d.trips.map {
+            JSONObject().put("id", it.id).put("carId", it.carId).put("name", it.name).put("from", it.from).put("to", it.to).put("km", it.km)
         }))
         o.put("maintItems", JSONArray(d.maintItems.map {
             JSONObject().put("id", it.id).put("carId", it.carId).put("name", it.name)
@@ -195,6 +207,7 @@ object Json {
             notifiedKm = so.optString("notifiedKm"), notifiedFora = so.optString("notifiedFora"),
             notifiedMaint = so.optString("notifiedMaint"), notifiedUpdate = so.optString("notifiedUpdate"),
             setupDone = so.optBoolean("setupDone", false),
+            tripsSeeded = so.optBoolean("tripsSeeded", false),
         )
         val cars = o.optJSONArray("cars").mapObj {
             Car(it.getString("id"), it.optString("name"), runCatching { CarType.valueOf(it.optString("type")) }.getOrDefault(CarType.ELETRICO),
@@ -207,6 +220,9 @@ object Json {
         }
         val km = o.optJSONArray("km").mapObj {
             KmReading(it.getString("id"), it.optString("carId"), it.optString("cycleKey"), it.optLong("date"), it.optInt("km"))
+        }
+        val trips = o.optJSONArray("trips").mapObj {
+            Trip(it.getString("id"), it.optString("carId"), it.optString("name"), it.optLong("from"), it.optLong("to"), it.optInt("km"))
         }
         val items = o.optJSONArray("maintItems").mapObj {
             MaintItem(it.getString("id"), it.optString("carId"), it.optString("name"), it.optIntOrNull("everyKm"), it.optIntOrNull("everyMonths"))
@@ -222,7 +238,7 @@ object Json {
             o.optJSONObject(k)?.let { fo -> fo.keys().forEach { key -> fo.optDouble(key).takeIf { !it.isNaN() }?.let { m[key] = it } } }
             return m
         }
-        return AppData(s, cars, sessions, km, items, recs, fuel, dmap("fuelLogSimples"), dmap("fuelLogEspecial"),
+        return AppData(s, cars, sessions, km, trips, items, recs, fuel, dmap("fuelLogSimples"), dmap("fuelLogEspecial"),
             dmap("fuelLogSimplesBp"), dmap("fuelLogEspecialBp"))
     }
 }

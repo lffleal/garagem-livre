@@ -212,8 +212,20 @@ object Calc {
         rs.firstOrNull { kotlin.math.abs(it.first - ms) <= DAY }?.let { return KmAt(it.second.toDouble(), true) }
         val before = rs.lastOrNull { it.first <= ms } ?: return null
         val after = rs.firstOrNull { it.first > ms } ?: return null
-        val f = (ms - before.first).toDouble() / (after.first - before.first).toDouble()
-        return KmAt(before.second + f * (after.second - before.second), false)
+        val t0 = before.first; val t1 = after.first
+        val f = (ms - t0).toDouble() / (t1 - t0).toDouble()
+        val total = (after.second - before.second).toDouble()
+        // Viagens entre as duas leituras: os seus km ficam nos dias da viagem; o resto reparte-se por igual.
+        fun tripKm(until: Long): Double = d.trips.filter { it.carId == carId }.sumOf { t ->
+            val a = t.from; val b = t.to + DAY
+            val lo = maxOf(a, t0); val hi = minOf(b, until, t1)
+            if (hi <= lo) 0.0 else t.km * (hi - lo).toDouble() / (b - a)
+        }
+        val tripsAll = tripKm(t1)
+        if (tripsAll <= 0.0) return KmAt(before.second + f * total, false)
+        val scale = if (tripsAll > total) total / tripsAll else 1.0
+        val base = total - tripsAll * scale
+        return KmAt(before.second + base * f + tripKm(ms) * scale, false)
     }
 
     data class KmInfo(val km: Int, val estimated: Boolean, val partial: Boolean)

@@ -22,7 +22,24 @@ object Store {
             _data.value = loaded?.let { if (!it.settings.setupDone && it.cars.isNotEmpty()) it.copy(settings = it.settings.copy(setupDone = true)) else it }
                 ?: Defaults.firstRun()
             if (loaded == null) save()
+            seedTrips()
         }
+    }
+
+    /**
+     * Viagens de agosto de 2026 indicadas pelo utilizador (uma vez só): Aguiar da Beira (1/8, ida e volta)
+     * e Algarve (8 a 15/8). Km aproximados por estrada desde Penafiel; podem ser corrigidos em Poupança → Viagens.
+     */
+    private fun seedTrips() {
+        val d = _data.value
+        if (d.settings.tripsSeeded) return
+        val car = d.cars.firstOrNull { it.type == CarType.ELETRICO && it.since in 1..java.time.LocalDate.of(2026, 8, 1).toMillis() }
+        val trips = if (car == null) d.trips else d.trips + listOf(
+            Trip(newId(), car.id, "Aguiar da Beira (ida e volta)", java.time.LocalDate.of(2026, 8, 1).toMillis(), java.time.LocalDate.of(2026, 8, 1).toMillis(), 300),
+            Trip(newId(), car.id, "Algarve", java.time.LocalDate.of(2026, 8, 8).toMillis(), java.time.LocalDate.of(2026, 8, 15).toMillis(), 1300),
+        )
+        _data.value = d.copy(trips = trips, settings = d.settings.copy(tripsSeeded = true))
+        save()
     }
 
     val current: AppData get() = _data.value
