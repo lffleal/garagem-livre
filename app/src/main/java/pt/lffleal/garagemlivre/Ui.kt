@@ -76,6 +76,8 @@ import androidx.compose.ui.unit.dp
 /** Print ou fatura PDF partilhado de outra app (Atlante, Electroverse, Gmail…), à espera de ser registado como carregamento fora. */
 object Incoming {
     val image = mutableStateOf<android.net.Uri?>(null)
+    /** Pedido do Resumo para abrir já o "carregamento fora" no separador Energia. */
+    val openOutside = mutableStateOf(false)
 }
 
 class MainActivity : ComponentActivity() {
@@ -115,18 +117,52 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-val Green = Color(0xFF1B8F4A)
+val Green = Color(0xFF1D9E75)
+
+/** Cores fixas da Garagem Livre (verde-azulado), em claro e escuro, sem depender do papel de parede. */
+object Palette {
+    val Teal50 = Color(0xFFE1F5EE)
+    val Teal100 = Color(0xFF9FE1CB)
+    val Teal200 = Color(0xFF5DCAA5)
+    val Teal400 = Color(0xFF1D9E75)
+    val Teal600 = Color(0xFF0F6E56)
+    val Teal800 = Color(0xFF085041)
+    val Teal900 = Color(0xFF04342C)
+    val Amber50 = Color(0xFFFAEEDA)
+    val Amber600 = Color(0xFF854F0B)
+    val Amber800 = Color(0xFF633806)
+    val Red50 = Color(0xFFFCEBEB)
+    val Red600 = Color(0xFFA32D2D)
+}
 
 @Composable
 fun GaragemTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
-    val ctx = LocalContext.current
-    val scheme = when {
-        Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
-        dark -> darkColorScheme(primary = Color(0xFF6FD99A))
-        else -> lightColorScheme(primary = Green)
-    }
-    MaterialTheme(colorScheme = scheme, content = content)
+    val scheme = if (dark) darkColorScheme(
+        primary = Palette.Teal200, onPrimary = Palette.Teal900,
+        primaryContainer = Palette.Teal800, onPrimaryContainer = Palette.Teal50,
+        secondaryContainer = Color(0xFF2A2F2D), onSecondaryContainer = Color(0xFFE6ECE9),
+        tertiaryContainer = Color(0xFF4A3510), onTertiaryContainer = Palette.Amber50,
+        background = Color(0xFF111413), surface = Color(0xFF111413),
+        surfaceContainer = Color(0xFF1B1F1E), surfaceContainerHigh = Color(0xFF222826),
+        surfaceContainerHighest = Color(0xFF29302E), surfaceContainerLow = Color(0xFF171B1A),
+        surfaceVariant = Color(0xFF222826),
+    ) else lightColorScheme(
+        primary = Palette.Teal600, onPrimary = Color.White,
+        primaryContainer = Palette.Teal50, onPrimaryContainer = Palette.Teal900,
+        secondaryContainer = Color(0xFFEEF2F0), onSecondaryContainer = Color(0xFF1E2422),
+        tertiaryContainer = Palette.Amber50, onTertiaryContainer = Palette.Amber800,
+        background = Color(0xFFF7F8F7), surface = Color(0xFFF7F8F7),
+        surfaceContainer = Color.White, surfaceContainerHigh = Color.White,
+        surfaceContainerHighest = Color(0xFFF0F3F1), surfaceContainerLow = Color.White,
+        surfaceVariant = Color(0xFFEEF2F0),
+    )
+    val shapes = androidx.compose.material3.Shapes(
+        small = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+        medium = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
+        large = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
+    )
+    MaterialTheme(colorScheme = scheme, shapes = shapes, content = content)
 }
 
 private data class Tab(val key: String, val title: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
@@ -170,7 +206,7 @@ fun MainScreen(tab: MutableState<String>) {
     ) { pad ->
         Box(Modifier.padding(pad)) {
             when (current.key) {
-                "resumo" -> SummaryScreen(data)
+                "resumo" -> SummaryScreen(data) { tab.value = it }
                 "energia" -> EnergyScreen(data)
                 "poupanca" -> SavingsScreen(data)
                 "manutencao" -> MaintScreen(data)
@@ -235,8 +271,9 @@ fun CarFilterChips(d: AppData) {
 fun InfoCard(title: String? = null, highlight: Boolean = false, content: @Composable () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
         colors = if (highlight) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-        else CardDefaults.cardColors(),
+        else CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (title != null) Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)

@@ -4,6 +4,11 @@ package pt.lffleal.garagemlivre
 
 import android.widget.Toast
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,6 +23,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Air
+import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.CarRepair
+import androidx.compose.material.icons.filled.DiscFull
+import androidx.compose.material.icons.filled.FactCheck
+import androidx.compose.material.icons.filled.OilBarrel
+import androidx.compose.material.icons.filled.Receipt
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.TireRepair
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -39,6 +55,24 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
+
+/** Ícone de cada item de manutenção, pelo nome. */
+fun maintIcon(name: String): androidx.compose.ui.graphics.vector.ImageVector {
+    val n = name.lowercase()
+    return when {
+        "pneu" in n -> Icons.Filled.TireRepair
+        "travõ" in n || "travo" in n || "calço" in n || "disco" in n -> Icons.Filled.DiscFull
+        "óleo" in n || "oleo" in n -> Icons.Filled.OilBarrel
+        "bateria" in n -> Icons.Filled.BatteryChargingFull
+        "filtro" in n -> Icons.Filled.Air
+        "escova" in n -> Icons.Filled.WaterDrop
+        "inspe" in n -> Icons.Filled.FactCheck
+        "seguro" in n -> Icons.Filled.Shield
+        "iuc" in n -> Icons.Filled.Receipt
+        "distribui" in n -> Icons.Filled.Settings
+        else -> Icons.Filled.CarRepair
+    }
+}
 
 @Composable
 fun MaintScreen(d: AppData) {
@@ -107,12 +141,33 @@ private fun DueRow(du: Calc.Due, onDone: () -> Unit, onEdit: () -> Unit) {
     val colors = when {
         du.overdue -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
         du.soon -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
-        else -> CardDefaults.cardColors()
+        else -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
     }
-    Card(Modifier.fillMaxWidth().clickable(onClick = onDone), colors = colors) {
-        Row(Modifier.padding(start = 14.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    // Quanto do intervalo já passou (0 = acabou de ser feito, 1 = está na hora)
+    val usedKm = if (du.kmLeft != null && du.item.everyKm != null) 1f - du.kmLeft.toFloat() / du.item.everyKm else null
+    val usedDays = if (du.daysLeft != null && du.item.everyMonths != null) 1f - du.daysLeft.toFloat() / (du.item.everyMonths * 30.4f) else null
+    val used = listOfNotNull(usedKm, usedDays).maxOrNull()?.coerceIn(0f, 1f)
+    val barColor = when {
+        du.overdue -> Palette.Red600
+        du.soon -> Palette.Amber600
+        else -> MaterialTheme.colorScheme.primary
+    }
+    Card(Modifier.fillMaxWidth().clickable(onClick = onDone), colors = colors, shape = MaterialTheme.shapes.large) {
+        Row(Modifier.padding(start = 14.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape).background(barColor.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) { Icon(maintIcon(du.item.name), null, tint = barColor) }
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(du.item.name, fontWeight = FontWeight.SemiBold)
+                if (used != null) Box(
+                    Modifier.fillMaxWidth().padding(vertical = 3.dp).height(6.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(3.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                ) {
+                    Box(Modifier.fillMaxWidth(used.coerceAtLeast(0.02f)).height(6.dp)
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(3.dp)).background(barColor))
+                }
                 val every = listOfNotNull(du.item.everyKm?.let { "${it / 1000} mil km" }, du.item.everyMonths?.let { "$it meses" })
                 Hint(if (every.isEmpty()) "Sem intervalo definido" else "A cada " + every.joinToString(" ou "))
                 Text(

@@ -11,6 +11,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -70,6 +75,7 @@ fun EnergyScreen(d: AppData) {
     val current = Cycles.current(sd).key
     val elec = d.cars.filter { it.active && it.type == CarType.ELETRICO }
     val cycles = Cycles.all(d)
+    val maxKwh = cycles.maxOfOrNull { cy -> d.sessions.filter { cy.contains(it.start) }.sumOf { it.kwh } }?.coerceAtLeast(1.0) ?: 1.0
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -112,7 +118,7 @@ fun EnergyScreen(d: AppData) {
             if (list.isEmpty() && cy.key != current) return@forEach
             val isOpen = cy.key in open
             item(key = "cy-" + cy.key) {
-                PeriodCard(cy, list, d, isOpen, cy.key == current) {
+                PeriodCard(cy, list, d, isOpen, cy.key == current, maxKwh) {
                     open = if (isOpen) open - cy.key else open + cy.key
                 }
             }
@@ -125,15 +131,17 @@ fun EnergyScreen(d: AppData) {
     }
 
     val shared = Incoming.image.value
-    if (addOut || editOut != null || shared != null) {
-        OutsideDialog(d, editOut, sharedUri = shared, onClose = { addOut = false; editOut = null; Incoming.image.value = null })
+    if (addOut || editOut != null || shared != null || Incoming.openOutside.value) {
+        OutsideDialog(d, editOut, sharedUri = shared, onClose = {
+            addOut = false; editOut = null; Incoming.image.value = null; Incoming.openOutside.value = false
+        })
     }
     detail?.let { s -> SessionDetail(s, d) { detail = null } }
 }
 
 /** Cartão de um período (21 a 20): totais; ao tocar abre/fecha a lista de carregamentos. */
 @Composable
-private fun PeriodCard(cy: Cycle, list: List<Session>, d: AppData, isOpen: Boolean, isCurrent: Boolean, onClick: () -> Unit) {
+private fun PeriodCard(cy: Cycle, list: List<Session>, d: AppData, isOpen: Boolean, isCurrent: Boolean, maxKwh: Double, onClick: () -> Unit) {
     val home = list.filter { it.source != "FORA" }
     val out = list.filter { it.source == "FORA" }
     val kwh = list.sumOf { it.kwh }
@@ -141,8 +149,9 @@ private fun PeriodCard(cy: Cycle, list: List<Session>, d: AppData, isOpen: Boole
     val cost = list.sumOf { Calc.cost(it, d.settings).cost ?: 0.0 }
     Card(
         Modifier.fillMaxWidth().clickable(onClick = onClick),
+        shape = MaterialTheme.shapes.large,
         colors = if (isCurrent) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-        else CardDefaults.cardColors(),
+        else CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -154,6 +163,11 @@ private fun PeriodCard(cy: Cycle, list: List<Session>, d: AppData, isOpen: Boole
             if (sun > 0.05) parts.add("☀ ${fmtNum(sun)} kWh")
             if (out.isNotEmpty()) parts.add("fora ${fmtNum(out.sumOf { it.kwh })} kWh")
             Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+            // Barra: energia do período face ao período com mais energia
+            Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
+                Box(Modifier.fillMaxWidth((kwh / maxKwh).toFloat().coerceIn(0.02f, 1f)).height(8.dp).clip(RoundedCornerShape(4.dp))
+                    .background(MaterialTheme.colorScheme.primary))
+            }
             Hint("${list.size} carregamento(s) · ${cy.label}  " + if (isOpen) "▲ fechar" else "▼ ver")
         }
     }
@@ -162,7 +176,11 @@ private fun PeriodCard(cy: Cycle, list: List<Session>, d: AppData, isOpen: Boole
 @Composable
 private fun SessionRow(s: Session, d: AppData, showCar: Boolean, onClick: () -> Unit) {
     val c = Calc.cost(s, d.settings)
-    Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+    Card(
+        Modifier.fillMaxWidth().padding(start = 12.dp).clickable(onClick = onClick),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(

@@ -3,6 +3,38 @@
 package pt.lffleal.garagemlivre
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.ElectricCar
+import androidx.compose.material.icons.filled.Euro
+import androidx.compose.material.icons.filled.EvStation
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.LocalGasStation
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -49,67 +81,190 @@ private class Totals(val months: List<Pair<Cycle, Calc.Agg>>) {
 }
 
 @Composable
-fun SummaryScreen(d: AppData) {
+fun SummaryScreen(d: AppData, onNav: (String) -> Unit) {
+    val elec = d.cars.filter { it.active && it.type == CarType.ELETRICO }
     val cars = CarFilter.cars(d)
     val cycles = Cycles.all(d)
     val current = Cycles.current(d.settings.cycleStartDay).key
-    val maint = d.maintRecords.filter { r -> cars.any { it.id == r.carId } }.sumOf { it.cost ?: 0.0 }
     val t = Totals(cycles.reversed().map { it to Calc.agg(d, cars, it) })
-    val scope = if (cars.size == 1) cars[0].name else "Total"
+    var kmOpen by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { CarFilterChips(d) }
-        if (cars.isEmpty()) item { Hint("Não há carros elétricos ativos (Definições → Carros).") }
-        else {
-            item {
-                InfoCard("$scope · desde o início", highlight = true) {
-                    StatRow("Poupança total", fmtEur(t.saving), bold = true, color = Green)
-                    StatRow("Km feitos", "${t.km} km")
-                    StatRow("Energia (casa + fora)", fmtKwh(t.kwhHome + t.kwhOut))
-                    if (t.kwhOut > 0) Hint("Em casa ${fmtKwh(t.kwhHome)} · fora ${fmtKwh(t.kwhOut)}")
-                    StatRow("Gasto em eletricidade", fmtEur(t.costAll))
-                    StatRow("Teria gasto em gasóleo", fmtEur(t.diesel))
-                    if (maint > 0) StatRow("Gasto em manutenção", fmtEur(maint))
+        if (cars.isEmpty()) {
+            item { Hint("Não há carros elétricos ativos (Definições → Carros).") }
+            return@LazyColumn
+        }
+        // Cabeçalho do carro (toca para trocar de carro / total, quando há mais de um)
+        item {
+            val one = cars.singleOrNull()
+            val km = one?.let { Calc.latestKm(d, it.id) }
+            Box {
+                Row(
+                    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+                        .clickable(enabled = elec.size > 1) { menu = true }.padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Filled.ElectricCar, null, tint = MaterialTheme.colorScheme.onPrimaryContainer) }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(one?.name ?: "Todos os carros", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        val sub = listOfNotNull(
+                            km?.let { "${fmtInt(it)} km" },
+                            one?.since?.takeIf { it > 0 }?.let { "desde ${fmtDate(it)}" },
+                        ).joinToString(" · ")
+                        if (sub.isNotBlank()) Hint(sub)
+                    }
+                    if (elec.size > 1) Icon(Icons.Filled.ExpandMore, null)
                 }
-            }
-            item {
-                InfoCard("Médias") {
-                    StatRow("Consumo", t.kwhPer100?.let { fmtNum(it) + " kWh/100 km" } ?: "—", bold = true)
-                    StatRow("Custo elétrico", t.eurPer100?.let { fmtEur(it) + " /100 km" } ?: "—")
-                    StatRow("Em gasóleo seria", t.dieselPer100?.let { fmtEur(it) + " /100 km" } ?: "—")
-                    if (t.n > 0) {
-                        HorizontalDivider()
-                        Text("Por mês (${t.n} meses completos)", fontWeight = FontWeight.SemiBold)
-                        StatRow("Km", "${t.kmMonth} km")
-                        StatRow("Energia", fmtKwh(t.kwhMonth))
-                        StatRow("Custo elétrico", fmtEur(t.costMonth))
-                        StatRow("Poupança", fmtEur(t.savingMonth), bold = true, color = Green)
-                    } else {
-                        Hint("As médias aparecem quando houver pelo menos um mês completo com km registados.")
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text("Todos os carros") }, onClick = { CarFilter.selected.value = ""; menu = false })
+                    elec.forEach { c ->
+                        DropdownMenuItem(text = { Text(c.name) }, onClick = { CarFilter.selected.value = c.id; menu = false })
                     }
                 }
             }
-            item {
-                InfoCard("Mês a mês") {
-                    TableRow("Período", "Km", "kWh/100", "€/100", "Poupança", header = true)
-                    HorizontalDivider()
-                    t.months.reversed().forEach { (cy, m) ->
-                        val partial = cy.key == current || m.kmPartial
-                        TableRow(
-                            cy.title.replace(" 20", " '").replace(" – ", "–") + if (partial) "*" else "",
-                            m.km?.toString() ?: "—",
-                            m.kwhPer100?.let { fmtNum(it) } ?: "—",
-                            m.eurPer100?.let { fmtNum(it, 2) } ?: "—",
-                            m.saving?.let { fmtNum(it, 0) + " €" } ?: "—",
-                        )
-                    }
-                    Hint("* período em curso. «—» = sem km registados nesse período.")
+        }
+        // Destaque: poupança
+        item {
+            Card(
+                Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+            ) {
+                Column(Modifier.padding(20.dp)) {
+                    Text("Já poupaste", color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.bodyMedium)
+                    Text(fmtEur0(t.saving), color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
+                    val ref = cars.singleOrNull()?.refName?.substringBefore("(")?.trim()?.takeIf { it.isNotBlank() }
+                    Text(
+                        if (t.n > 0) "≈ ${fmtEur0(t.savingMonth)} por mês" + (ref?.let { " face ao $it" } ?: "")
+                        else "Regista os km para ver a poupança de cada mês.",
+                        color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.bodySmall,
+                    )
                 }
             }
+        }
+        // 4 indicadores
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Tile(Icons.Filled.Bolt, "Consumo", t.kwhPer100?.let { fmtNum(it) } ?: "—", "kWh/100", Modifier.weight(1f))
+                    Tile(Icons.Filled.Euro, "Custo", t.eurPer100?.let { fmtNum(it, 2) + " €" } ?: "—", "/100 km", Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Tile(Icons.Filled.LocalGasStation, "Em gasóleo", t.dieselPer100?.let { fmtNum(it, 1) + " €" } ?: "—", "/100 km", Modifier.weight(1f))
+                    Tile(Icons.Filled.Speed, "Por mês", if (t.n > 0) fmtInt(t.kmMonth) else "—", "km", Modifier.weight(1f))
+                }
+            }
+        }
+        // Gráfico da poupança por mês
+        item {
+            val bars = t.months.takeLast(6).map { (cy, m) -> Triple(cy, m.saving ?: 0.0, cy.key == current || m.kmPartial) }
+            if (bars.any { it.second > 0 }) InfoCard("Poupança por mês") {
+                val max = bars.maxOf { it.second }.coerceAtLeast(1.0)
+                Row(Modifier.fillMaxWidth().height(120.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
+                    bars.forEach { (_, v, partial) ->
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            if (v > 0) Text(fmtNum(v, 0), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Box(
+                                Modifier.fillMaxWidth().height((96 * (v / max)).coerceAtLeast(3.0).dp)
+                                    .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 3.dp, bottomEnd = 3.dp))
+                                    .background(if (partial) Palette.Teal100 else Palette.Teal200),
+                            )
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    bars.forEach { (cy, _, partial) ->
+                        Text(cy.end.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale("pt", "PT"))
+                            .replace(".", "").replaceFirstChar { it.uppercase() } + if (partial) "*" else "",
+                            Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+        // Ações rápidas
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { kmOpen = true }, modifier = Modifier.weight(1f).height(52.dp), shape = MaterialTheme.shapes.medium) {
+                    Icon(Icons.Filled.Speed, null); Spacer(Modifier.width(6.dp)); Text("Registar km")
+                }
+                OutlinedButton(onClick = { Incoming.openOutside.value = true; onNav("energia") }, modifier = Modifier.weight(1f).height(52.dp), shape = MaterialTheme.shapes.medium) {
+                    Icon(Icons.Filled.EvStation, null); Spacer(Modifier.width(6.dp)); Text("Carregar fora")
+                }
+            }
+        }
+        // Próxima manutenção
+        val next = d.maintItems.filter { i -> cars.any { it.id == i.carId } }.map { Calc.due(d, it) }
+            .filter { it.kmLeft != null || it.daysLeft != null }
+            .minByOrNull { du -> minOf(du.kmLeft?.let { it / 50.0 } ?: Double.MAX_VALUE, du.daysLeft?.toDouble() ?: Double.MAX_VALUE) }
+        if (next != null) item {
+            val txt = buildString {
+                append(next.item.name)
+                when {
+                    next.overdue -> append(" — já passou")
+                    next.kmLeft != null && (next.daysLeft == null || next.kmLeft / 50.0 < next.daysLeft) -> append(" daqui a ${fmtInt(next.kmLeft)} km")
+                    next.daysLeft != null -> append(" daqui a ${next.daysLeft} dias")
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+                    .background(if (next.overdue) Palette.Red50 else Palette.Amber50)
+                    .clickable { onNav("manutencao") }.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(maintIcon(next.item.name), null, tint = if (next.overdue) Palette.Red600 else Palette.Amber600)
+                Spacer(Modifier.width(10.dp))
+                Text(txt, Modifier.weight(1f), color = if (next.overdue) Palette.Red600 else Palette.Amber800, style = MaterialTheme.typography.bodyMedium)
+                Icon(Icons.Filled.ChevronRight, null, tint = Palette.Amber600)
+            }
+        }
+        // Tabela
+        item {
+            InfoCard("Mês a mês") {
+                TableRow("Período", "Km", "kWh/100", "€/100", "Poupança", header = true)
+                HorizontalDivider()
+                t.months.reversed().forEach { (cy, m) ->
+                    val partial = cy.key == current || m.kmPartial
+                    TableRow(
+                        cy.title.replace(" 20", " '").replace(" – ", "–") + if (partial) "*" else "",
+                        m.km?.toString() ?: "—",
+                        m.kwhPer100?.let { fmtNum(it) } ?: "—",
+                        m.eurPer100?.let { fmtNum(it, 2) } ?: "—",
+                        m.saving?.let { fmtNum(it, 0) + " €" } ?: "—",
+                    )
+                }
+                Hint("* período em curso. «—» = sem km registados nesse período.")
+            }
+        }
+    }
+
+    if (kmOpen) KmDialog(d, cars.singleOrNull()?.id, null) { kmOpen = false }
+}
+
+@Composable
+private fun Tile(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, value: String, unit: String, modifier: Modifier) {
+    Column(
+        modifier.clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(4.dp))
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.width(4.dp))
+            Text(unit, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 3.dp))
         }
     }
 }

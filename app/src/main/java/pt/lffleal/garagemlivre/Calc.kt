@@ -15,6 +15,8 @@ fun LocalDate.toMillis(): Long = atStartOfDay(ZONE).toInstant().toEpochMilli()
 
 fun fmtEur(v: Double?): String = if (v == null) "—" else String.format(PT, "%.2f €", v)
 fun fmtKwh(v: Double?): String = if (v == null) "—" else String.format(PT, "%.1f kWh", v)
+fun fmtEur0(v: Double): String = String.format(PT, "%,.0f €", v).replace(",", " ")
+fun fmtInt(v: Int): String = String.format(PT, "%,d", v).replace(",", " ")
 fun fmtNum(v: Double, dec: Int = 1): String = String.format(PT, "%.${dec}f", v)
 fun fmtDate(ms: Long): String = DateTimeFormatter.ofPattern("dd/MM/yyyy", PT).format(ms.toDate())
 fun fmtDateTime(ms: Long): String =
