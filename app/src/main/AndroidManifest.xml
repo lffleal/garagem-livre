@@ -25,6 +25,7 @@
             <!-- Partilhar um print de carregamento a partir de outra app. -->
             <intent-filter android:label="Carregamento fora">
                 <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="image/*" />
                 <data android:mimeType="application/pdf" />

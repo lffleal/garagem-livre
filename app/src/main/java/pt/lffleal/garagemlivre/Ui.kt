@@ -75,7 +75,7 @@ import androidx.compose.ui.unit.dp
 
 /** Print ou fatura PDF partilhado de outra app (Atlante, Electroverse, Gmail…), à espera de ser registado como carregamento fora. */
 object Incoming {
-    val image = mutableStateOf<android.net.Uri?>(null)
+    val images = mutableStateOf<List<android.net.Uri>>(emptyList())
     /** Pedido do Resumo para abrir já o "carregamento fora" no separador Energia. */
     val openOutside = mutableStateOf(false)
 }
@@ -105,14 +105,22 @@ class MainActivity : ComponentActivity() {
         if (i == null) return
         i.getStringExtra("tab")?.let { tab.value = it }
         val t = i.type ?: ""
-        if (i.action == Intent.ACTION_SEND && (t.startsWith("image/") || t == "application/pdf")) {
-            @Suppress("DEPRECATION")
-            val uri = if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_STREAM, android.net.Uri::class.java)
-            else i.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)
-            if (uri != null) {
-                tab.value = "energia"
-                Incoming.image.value = uri
-            }
+        val ok = t.startsWith("image/") || t == "application/pdf" || t == "*/*"
+        @Suppress("DEPRECATION")
+        val uris: List<android.net.Uri> = when {
+            i.action == Intent.ACTION_SEND && ok -> listOfNotNull(
+                if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_STREAM, android.net.Uri::class.java)
+                else i.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)
+            )
+            i.action == Intent.ACTION_SEND_MULTIPLE && ok -> (
+                if (Build.VERSION.SDK_INT >= 33) i.getParcelableArrayListExtra(Intent.EXTRA_STREAM, android.net.Uri::class.java)
+                else i.getParcelableArrayListExtra<android.net.Uri>(Intent.EXTRA_STREAM)
+            )?.toList() ?: emptyList()
+            else -> emptyList()
+        }
+        if (uris.isNotEmpty()) {
+            tab.value = "energia"
+            Importer.start(this, uris)
         }
     }
 }

@@ -130,12 +130,24 @@ fun EnergyScreen(d: AppData) {
         }
     }
 
-    val shared = Incoming.image.value
-    if (addOut || editOut != null || shared != null || Incoming.openOutside.value) {
-        OutsideDialog(d, editOut, sharedUri = shared, onClose = {
-            addOut = false; editOut = null; Incoming.image.value = null; Incoming.openOutside.value = false
+    if (addOut || editOut != null || Incoming.openOutside.value) {
+        OutsideDialog(d, editOut, onClose = {
+            addOut = false; editOut = null; Incoming.openOutside.value = false
         })
     }
+    if (Importer.running.value) AlertDialog(
+        onDismissRequest = {},
+        title = { Text("A ler os prints") },
+        text = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.width(22.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(12.dp))
+                Text(Importer.progress.value)
+            }
+        },
+        confirmButton = {},
+    )
+    Importer.result.value?.let { r -> ImportResultDialog(r, d) { Importer.result.value = null } }
     detail?.let { s -> SessionDetail(s, d) { detail = null } }
 }
 
@@ -243,7 +255,34 @@ private fun SessionDetail(s: Session, d: AppData, onClose: () -> Unit) {
 }
 
 @Composable
-private fun OutsideDialog(d: AppData, edit: Session?, sharedUri: Uri? = null, onClose: () -> Unit) {
+private fun ImportResultDialog(r: Importer.Result, d: AppData, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val many = d.cars.count { it.active && it.type == CarType.ELETRICO } > 1
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(if (r.added.isEmpty()) "Nada de novo" else "${r.added.size} carregamento${if (r.added.size == 1) "" else "s"} registado${if (r.added.size == 1) "" else "s"}") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                r.added.forEach { s ->
+                    Column {
+                        Text("${fmtDateTime(s.start)} · ${fmtNum(s.kwh, 2)} kWh · ${fmtEur(s.manualCost)}", fontWeight = FontWeight.SemiBold)
+                        if (s.note.isNotBlank()) Text(s.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                if (r.dupes > 0) Hint("${r.dupes} já estava${if (r.dupes == 1) "" else "m"} registado${if (r.dupes == 1) "" else "s"} (não repeti).")
+                if (r.failed > 0) Hint("Em ${r.failed} ficheiro${if (r.failed == 1) "" else "s"} não encontrei carregamentos. Esses regista-os à mão em «Fora».", warn = true)
+                if (r.added.isNotEmpty()) Hint(if (many) "Ficaram no primeiro carro; para mudar, toca no carregamento." else "Para corrigir algum, toca nele na lista.")
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("OK") } },
+        dismissButton = {
+            if (r.added.isNotEmpty()) TextButton(onClick = { Importer.undo(ctx, r); onClose() }) { Text("Anular") }
+        },
+    )
+}
+
+@Composable
+private fun OutsideDialog(d: AppData, edit: Session?, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val elec = d.cars.filter { it.active && it.type == CarType.ELETRICO }.ifEmpty { d.cars }
     var date by remember { mutableStateOf(fmtDate(edit?.start ?: System.currentTimeMillis())) }
@@ -260,7 +299,7 @@ private fun OutsideDialog(d: AppData, edit: Session?, sharedUri: Uri? = null, on
     fun useImage(uri: Uri) {
         val name = Receipt.save(ctx, uri)
         if (name == null) { readMsg = "Não consegui abrir a imagem."; return }
-        if (photo.isNotBlank() && photo != original) Receipt.delete(ctx, photo)
+        if (photo.isNotBlank() && photo != original) Receipt.release(ctx, photo)
         photo = name
         reading = true
         readMsg = "A ler…"
@@ -278,7 +317,10 @@ private fun OutsideDialog(d: AppData, edit: Session?, sharedUri: Uri? = null, on
 
     // Abre imagens (prints) e PDFs (faturas) — da galeria, dos Transferências ou do Drive.
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) useImage(uri) }
-    LaunchedEffect(sharedUri) { if (sharedUri != null) useImage(sharedUri) }
+    // Novo registo: escolhe vários prints/PDFs e a app regista sozinha todos os carregamentos que lá encontrar.
+    val many = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) { onClose(); Importer.start(ctx, uris) }
+    }
 
     AlertDialog(
         onDismissRequest = onClose,
@@ -286,14 +328,16 @@ private fun OutsideDialog(d: AppData, edit: Session?, sharedUri: Uri? = null, on
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(enabled = !reading, onClick = {
+                    if (edit == null) Button(onClick = { many.launch(arrayOf("image/*", "application/pdf")) }) { Text("Ler prints ou PDF") }
+                    else OutlinedButton(enabled = !reading, onClick = {
                         picker.launch(arrayOf("image/*", "application/pdf"))
                     }) { Text(if (photo.isBlank()) "Ler print ou PDF" else "Trocar") }
                     if (photo.isNotBlank()) TextButton(onClick = { showPhoto = true }) { Text("Ver") }
                     if (reading) CircularProgressIndicator(Modifier.width(18.dp), strokeWidth = 2.dp)
                 }
                 if (readMsg.isNotBlank()) Hint(readMsg)
-                else Hint("Lê um print ou a fatura em PDF, ou preenche à mão aqui em baixo. Também podes partilhar o print/PDF de outra app para a Garagem Livre.")
+                else if (edit == null) Hint("Escolhe um ou vários prints (My Atlante, Electroverse…) ou faturas em PDF: a app lê e regista sozinha todos os carregamentos. Também podes partilhá-los de outra app para a Garagem Livre. Ou preenche à mão aqui em baixo.")
+                else Hint("Podes trocar o print ou corrigir os dados à mão.")
                 Text("Dados do carregamento", fontWeight = FontWeight.SemiBold)
                 DateField("Data", date, { date = it })
                 NumField("kWh carregados", kwh, { kwh = it })
@@ -316,21 +360,21 @@ private fun OutsideDialog(d: AppData, edit: Session?, sharedUri: Uri? = null, on
                     id = edit?.id ?: ("fora-" + newId()), carId = carId, start = ms, end = ms, kwh = k,
                     manualCost = e, source = "FORA", note = note.trim(), photo = photo,
                 )
-                if (original.isNotBlank() && original != photo) Receipt.delete(ctx, original)
                 Store.update { a -> a.copy(sessions = (a.sessions.filter { it.id != s.id } + s).sortedByDescending { it.start }) }
+                if (original.isNotBlank() && original != photo) Receipt.release(ctx, original)
                 onClose()
             }) { Text("Guardar") }
         },
         dismissButton = {
             Row {
                 if (edit != null) TextButton(onClick = {
-                    Receipt.delete(ctx, photo)
-                    if (original != photo) Receipt.delete(ctx, original)
                     Store.update { a -> a.copy(sessions = a.sessions.filter { it.id != edit.id }) }
+                    Receipt.release(ctx, photo)
+                    if (original != photo) Receipt.release(ctx, original)
                     onClose()
                 }) { Text("Apagar", color = MaterialTheme.colorScheme.error) }
                 TextButton(onClick = {
-                    if (photo != original) Receipt.delete(ctx, photo)
+                    if (photo != original) Receipt.release(ctx, photo)
                     onClose()
                 }) { Text("Cancelar") }
             }

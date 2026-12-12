@@ -76,6 +76,12 @@ object Receipt {
         if (name.isNotBlank()) runCatching { file(ctx, name).delete() }
     }
 
+    /** Apaga o print só se nenhum carregamento (além de [except]) o usar: um print pode ter vários carregamentos. */
+    fun release(ctx: Context, name: String, except: String? = null) {
+        if (name.isBlank()) return
+        if (Store.current.sessions.none { it.photo == name && it.id != except }) delete(ctx, name)
+    }
+
     /** Lê o texto do print com o serviço de OCR do Android (Play Services; na 1.ª vez pode precisar de internet) e tenta tirar kWh, €, data e operador. */
     fun read(ctx: Context, name: String, onDone: (ReceiptData, String) -> Unit) {
         val img = runCatching { InputImage.fromFilePath(ctx, Uri.fromFile(file(ctx, name))) }.getOrNull()
