@@ -12,8 +12,8 @@ android {
         applicationId = "pt.lffleal.garagemlivre"
         minSdk = 26
         targetSdk = 35
-        versionCode = 14
-        versionName = "1.6.1"
+        versionCode = 15
+        versionName = "1.6.2"
     }
 
     signingConfigs {
@@ -65,4 +65,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.work:work-runtime-ktx:2.9.1")
+    // Leitura de texto dos prints pelo serviço do próprio Android (Google Play Services).
+    // Não mete o motor de OCR dentro da APK (o modelo incluído fazia o Play Protect bloquear a app).
+    implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
 }

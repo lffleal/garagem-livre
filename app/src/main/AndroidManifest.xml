@@ -34,5 +34,7 @@
             android:name=".AssignCarReceiver"
             android:exported="false" />
 
+            <!-- Pede ao Android para descarregar já o modelo de leitura de texto. -->
+        <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="ocr" />
     </application>
 </manifest>

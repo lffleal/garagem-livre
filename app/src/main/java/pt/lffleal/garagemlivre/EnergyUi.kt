@@ -259,10 +259,21 @@ private fun OutsideDialog(d: AppData, edit: Session?, sharedUri: Uri? = null, on
 
     fun useImage(uri: Uri) {
         val name = Receipt.save(ctx, uri)
-        if (name == null) { readMsg = "Não consegui abrir o ficheiro."; return }
+        if (name == null) { readMsg = "Não consegui abrir a imagem."; return }
         if (photo.isNotBlank() && photo != original) Receipt.delete(ctx, photo)
         photo = name
-        readMsg = "Anexado. Preenche os dados olhando para o print (toca em Ver)."
+        reading = true
+        readMsg = "A ler…"
+        Receipt.read(ctx, name) { r, _ ->
+            reading = false
+            r.kwh?.let { kwh = fmtNum(it, 2) }
+            r.eur?.let { eur = fmtNum(it, 2) }
+            r.date?.let { date = fmtDate(it.toMillis()) }
+            if (r.operator != null && note.isBlank()) note = r.operator
+            val found = listOfNotNull(r.kwh?.let { "kWh" }, r.eur?.let { "€" }, r.date?.let { "data" }, r.operator?.let { "operador" })
+            readMsg = if (found.isEmpty()) "Não reconheci os valores. Preenche à mão; a imagem fica guardada."
+            else "Li: ${found.joinToString(", ")}. Confirma antes de guardar."
+        }
     }
 
     // Abre imagens (prints) e PDFs (faturas) — da galeria, dos Transferências ou do Drive.
@@ -277,12 +288,12 @@ private fun OutsideDialog(d: AppData, edit: Session?, sharedUri: Uri? = null, on
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedButton(enabled = !reading, onClick = {
                         picker.launch(arrayOf("image/*", "application/pdf"))
-                    }) { Text(if (photo.isBlank()) "Anexar print ou PDF" else "Trocar") }
+                    }) { Text(if (photo.isBlank()) "Ler print ou PDF" else "Trocar") }
                     if (photo.isNotBlank()) TextButton(onClick = { showPhoto = true }) { Text("Ver") }
                     if (reading) CircularProgressIndicator(Modifier.width(18.dp), strokeWidth = 2.dp)
                 }
                 if (readMsg.isNotBlank()) Hint(readMsg)
-                else Hint("Preenche os dados aqui em baixo. Se quiseres, anexa o print ou a fatura em PDF para guardares o comprovativo.")
+                else Hint("Lê um print ou a fatura em PDF, ou preenche à mão aqui em baixo. Também podes partilhar o print/PDF de outra app para a Garagem Livre.")
                 Text("Dados do carregamento", fontWeight = FontWeight.SemiBold)
                 DateField("Data", date, { date = it })
                 NumField("kWh carregados", kwh, { kwh = it })

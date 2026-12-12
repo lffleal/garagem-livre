@@ -7,12 +7,15 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.io.File
+import java.time.LocalDate
 
-/**
- * Prints e faturas dos carregamentos fora: guarda uma cópia (imagem, ou 1.ª página do PDF) junto do carregamento.
- * Não lê texto das imagens: o reconhecimento de texto (ML Kit) fazia o Play Protect bloquear a app.
- */
+/** Dados lidos de um print de carregamento. Qualquer campo pode faltar. */
+data class ReceiptData(val kwh: Double?, val eur: Double?, val date: LocalDate?, val operator: String?)
+
 object Receipt {
     private const val DIR = "fotos"
 
@@ -71,5 +74,79 @@ object Receipt {
 
     fun delete(ctx: Context, name: String) {
         if (name.isNotBlank()) runCatching { file(ctx, name).delete() }
+    }
+
+    /** Lê o texto do print com o serviço de OCR do Android (Play Services; na 1.ª vez pode precisar de internet) e tenta tirar kWh, €, data e operador. */
+    fun read(ctx: Context, name: String, onDone: (ReceiptData, String) -> Unit) {
+        val img = runCatching { InputImage.fromFilePath(ctx, Uri.fromFile(file(ctx, name))) }.getOrNull()
+        if (img == null) {
+            onDone(ReceiptData(null, null, null, null), "")
+            return
+        }
+        TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(img)
+            .addOnSuccessListener { t -> onDone(parse(t.text), t.text) }
+            .addOnFailureListener { onDone(ReceiptData(null, null, null, null), "") }
+    }
+
+    private fun num(s: String): Double? {
+        var t = s.trim()
+        // "1.234,56" → "1234.56"; "12,5" → "12.5"
+        if (t.contains(',') && t.contains('.')) t = t.replace(".", "")
+        return t.replace(",", ".").toDoubleOrNull()
+    }
+
+    private val OPERATORS = listOf(
+        "Atlante", "Electroverse", "Ionity", "Tesla", "Powerdot", "Mobi.e", "MOBI.E", "Miio", "Galp", "Prio", "EDP",
+        "Iberdrola", "Repsol", "BP Pulse", "Shell Recharge", "Fastned", "Zunder", "Endesa", "Lidl", "Continente", "Via Verde",
+        "Plugsurfing", "Chargemap", "Allego", "Wenea", "Moeve", "Cepsa", "Kempower", "Electra",
+    )
+
+    private val MONTHS = mapOf(
+        "jan" to 1, "fev" to 2, "feb" to 2, "mar" to 3, "abr" to 4, "apr" to 4, "mai" to 5, "may" to 5, "jun" to 6,
+        "jul" to 7, "ago" to 8, "aug" to 8, "set" to 9, "sep" to 9, "out" to 10, "oct" to 10, "nov" to 11, "dez" to 12, "dec" to 12,
+    )
+
+    fun parse(text: String): ReceiptData {
+        val t = text.replace('\n', ' ')
+
+        // kWh carregados: números seguidos de "kWh" que não sejam preço por kWh ("0,45 €/kWh").
+        val kwhRe = Regex("""(\d{1,3}(?:[.,]\d{1,3})?)\s*kWh""", RegexOption.IGNORE_CASE)
+        val kwhs = kwhRe.findAll(t).mapNotNull { m ->
+            val before = t.substring(maxOf(0, m.range.first - 3), m.range.first)
+            if (before.contains("/")) return@mapNotNull null
+            val after = t.substring(m.range.last + 1, minOf(t.length, m.range.last + 3))
+            if (after.trimStart().startsWith("/")) return@mapNotNull null
+            num(m.groupValues[1])?.takeIf { it in 0.5..200.0 }
+        }.toList()
+        val kwh = kwhs.maxOrNull()
+
+        // Valor pago: prefere linhas com "total"; ignora preços por kWh/minuto.
+        val eurRe = Regex("""(?:€\s*(\d{1,4}[.,]\d{2}))|(?:(\d{1,4}[.,]\d{2})\s*(?:€|EUR))""", RegexOption.IGNORE_CASE)
+        fun amounts(s: String) = eurRe.findAll(s).mapNotNull { m ->
+            val after = s.substring(m.range.last + 1, minOf(s.length, m.range.last + 6)).lowercase()
+            if (after.trimStart().startsWith("/")) return@mapNotNull null
+            num(m.groupValues[1].ifEmpty { m.groupValues[2] })?.takeIf { it in 0.2..400.0 }
+        }.toList()
+        val totalLines = text.lines().filter { l -> listOf("total", "pago", "valor", "custo", "amount", "cost").any { l.lowercase().contains(it) } }
+        val eur = totalLines.flatMap { amounts(it) }.maxOrNull() ?: amounts(t).maxOrNull()
+
+        // Data: 11/12/2026, 11-12-26, 2026-12-11 ou "11 dez 2026".
+        var date: LocalDate? = null
+        Regex("""\b(\d{4})-(\d{1,2})-(\d{1,2})\b""").find(t)?.let { m ->
+            date = runCatching { LocalDate.of(m.groupValues[1].toInt(), m.groupValues[2].toInt(), m.groupValues[3].toInt()) }.getOrNull()
+        }
+        if (date == null) Regex("""\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})\b""").find(t)?.let { m ->
+            var y = m.groupValues[3].toInt(); if (y < 100) y += 2000
+            date = runCatching { LocalDate.of(y, m.groupValues[2].toInt(), m.groupValues[1].toInt()) }.getOrNull()
+        }
+        if (date == null) Regex("""\b(\d{1,2})\s+(?:de\s+)?([A-Za-zçÇ]{3})[a-zç]*\.?\s+(?:de\s+)?(\d{4})\b""").find(t)?.let { m ->
+            val mo = MONTHS[m.groupValues[2].lowercase().take(3)]
+            if (mo != null) date = runCatching { LocalDate.of(m.groupValues[3].toInt(), mo, m.groupValues[1].toInt()) }.getOrNull()
+        }
+        val today = LocalDate.now(ZONE)
+        val d = date?.takeIf { !it.isAfter(today.plusDays(1)) && it.isAfter(today.minusYears(2)) }
+
+        val op = OPERATORS.firstOrNull { t.contains(it, ignoreCase = true) }
+        return ReceiptData(kwh, eur, d, op)
     }
 }
