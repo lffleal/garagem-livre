@@ -86,11 +86,6 @@ data class Settings(
     val notifiedFora: String = "",
     val notifiedMaint: String = "",
     val notifiedUpdate: String = "",
-    /** Registo das pinças (solar): última leitura, valores do momento e resposta em bruto. */
-    val solarLast: Long = 0,
-    val solarNow: String = "",
-    val solarRaw: String = "",
-    val solarMsg: String = "",
     /** A configuração inicial (carro, carregador, preço) já foi feita. */
     val setupDone: Boolean = false,
 )
@@ -109,8 +104,6 @@ data class AppData(
     val fuelLogEspecial: Map<String, Double> = emptyMap(),
     val fuelLogSimplesBp: Map<String, Double> = emptyMap(),
     val fuelLogEspecialBp: Map<String, Double> = emptyMap(),
-    /** Energia da casa por dia ("AAAA-MM-DD"): pinças da V2C e, se importado, E-Redes. */
-    val energy: Map<String, EnergyDay> = emptyMap(),
 )
 
 // ---------- JSON ----------
@@ -141,8 +134,7 @@ object Json {
             .put("lastSync", s.lastSync).put("lastSyncMsg", s.lastSyncMsg).put("lastRaw", s.lastRaw)
             .put("historyFrom", s.historyFrom).put("historyFmt", s.historyFmt).put("historyMsg", s.historyMsg)
             .put("cycleStartDay", s.cycleStartDay)
-            .put("notifiedKm", s.notifiedKm).put("notifiedFora", s.notifiedFora).put("notifiedMaint", s.notifiedMaint).put("notifiedUpdate", s.notifiedUpdate).put("setupDone", s.setupDone)
-            .put("solarLast", s.solarLast).put("solarNow", s.solarNow).put("solarRaw", s.solarRaw).put("solarMsg", s.solarMsg))
+            .put("notifiedKm", s.notifiedKm).put("notifiedFora", s.notifiedFora).put("notifiedMaint", s.notifiedMaint).put("notifiedUpdate", s.notifiedUpdate).put("setupDone", s.setupDone))
         o.put("cars", JSONArray(d.cars.map {
             JSONObject().put("id", it.id).put("name", it.name).put("type", it.type.name)
                 .put("refName", it.refName).put("refConsumption", it.refConsumption).put("active", it.active)
@@ -172,7 +164,6 @@ object Json {
         o.put("fuelLogEspecial", JSONObject(d.fuelLogEspecial as Map<*, *>))
         o.put("fuelLogSimplesBp", JSONObject(d.fuelLogSimplesBp as Map<*, *>))
         o.put("fuelLogEspecialBp", JSONObject(d.fuelLogEspecialBp as Map<*, *>))
-        o.put("energy", JSONArray(d.energy.values.sortedBy { it.date }.map { it.toJson() }))
         return o.toString()
     }
 
@@ -204,7 +195,6 @@ object Json {
             notifiedKm = so.optString("notifiedKm"), notifiedFora = so.optString("notifiedFora"),
             notifiedMaint = so.optString("notifiedMaint"), notifiedUpdate = so.optString("notifiedUpdate"),
             setupDone = so.optBoolean("setupDone", false),
-            solarLast = so.optLong("solarLast"), solarNow = so.optString("solarNow"), solarRaw = so.optString("solarRaw"), solarMsg = so.optString("solarMsg"),
         )
         val cars = o.optJSONArray("cars").mapObj {
             Car(it.getString("id"), it.optString("name"), runCatching { CarType.valueOf(it.optString("type")) }.getOrDefault(CarType.ELETRICO),
@@ -233,7 +223,6 @@ object Json {
             return m
         }
         return AppData(s, cars, sessions, km, items, recs, fuel, dmap("fuelLogSimples"), dmap("fuelLogEspecial"),
-            dmap("fuelLogSimplesBp"), dmap("fuelLogEspecialBp"),
-            o.optJSONArray("energy").mapObj { EnergyDay.from(it) }.associateBy { it.date })
+            dmap("fuelLogSimplesBp"), dmap("fuelLogEspecialBp"))
     }
 }

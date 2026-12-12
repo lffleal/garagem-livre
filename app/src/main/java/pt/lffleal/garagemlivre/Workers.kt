@@ -41,11 +41,8 @@ object Work {
             "sync-v2c", ExistingPeriodicWorkPolicy.KEEP,
             PeriodicWorkRequestBuilder<SyncWorker>(1, TimeUnit.HOURS).setConstraints(net).build(),
         )
-        // Pinças (solar / rede / carro): de 15 em 15 minutos, o mínimo que o Android permite.
-        wm.enqueueUniquePeriodicWork(
-            "solar", ExistingPeriodicWorkPolicy.KEEP,
-            PeriodicWorkRequestBuilder<SolarWorker>(15, TimeUnit.MINUTES).setConstraints(net).build(),
-        )
+        // A leitura das pinças (separador Solar) foi retirada: cancela o trabalho de quem tinha a 1.3.0.
+        wm.cancelUniqueWork("solar")
         wm.enqueueUniquePeriodicWork(
             "diario", ExistingPeriodicWorkPolicy.KEEP,
             PeriodicWorkRequestBuilder<DailyWorker>(6, TimeUnit.HOURS).build(),
@@ -57,14 +54,6 @@ class SyncWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         Store.init(applicationContext)
         Sync.run(applicationContext)
-        Result.success()
-    }
-}
-
-class SolarWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
-    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        Store.init(applicationContext)
-        runCatching { Solar.sample() }
         Result.success()
     }
 }

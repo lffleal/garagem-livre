@@ -93,10 +93,6 @@ object V2c {
         is JSONObject -> n.optJSONArray("data")?.length() ?: 1
         else -> 0
     }
-    /** Valores do momento do carregador: sun_power, house_power, power… */
-    fun currentState(apiKey: String, deviceId: String): String =
-        call("POST", "/thirdparty/device/currentstatecharge?deviceId=${enc(deviceId)}", apiKey)
-
     fun reported(apiKey: String, deviceId: String): String = call("GET", "/device/reported?deviceId=${enc(deviceId)}", apiKey)
 
     // ---------- leitura tolerante do JSON ----------

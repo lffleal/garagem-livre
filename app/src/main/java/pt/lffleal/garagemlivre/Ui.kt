@@ -25,7 +25,6 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.ElectricCar
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -126,7 +125,6 @@ private data class Tab(val key: String, val title: String, val icon: androidx.co
 private val TABS = listOf(
     Tab("energia", "Energia", Icons.Filled.ElectricCar),
     Tab("poupanca", "Poupança", Icons.Filled.Savings),
-    Tab("solar", "Solar", Icons.Filled.WbSunny),
     Tab("manutencao", "Manutenção", Icons.Filled.Build),
     Tab("definicoes", "Definições", Icons.Filled.Settings),
 )
@@ -164,7 +162,6 @@ fun MainScreen(tab: MutableState<String>) {
             when (current.key) {
                 "energia" -> EnergyScreen(data)
                 "poupanca" -> SavingsScreen(data)
-                "solar" -> SolarScreen(data)
                 "manutencao" -> MaintScreen(data)
                 else -> SettingsScreen(data)
             }
