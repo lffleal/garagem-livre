@@ -292,6 +292,53 @@ object Calc {
         return CarMonth(car, kmFor(d, car.id, cycle), kwhHome, solar, kwhOut, costHome, costOut, missing, dieselFor(d, cycle), split)
     }
 
+    /**
+     * Soma de um período para vários carros (ou um só). Km e gasóleo só existem se todos os carros tiverem km.
+     */
+    data class Agg(
+        val km: Int?,
+        val kmEstimated: Boolean,
+        val kmPartial: Boolean,
+        val kwhHome: Double,
+        val kwhSolar: Double,
+        val kwhOut: Double,
+        val costHome: Double,
+        val costOut: Double,
+        val combustion: Double?,
+        val fuelPrice: Double?,
+        val refLabel: String,
+        val missingCost: Boolean,
+        val split: Boolean,
+        val suspect: Boolean,
+    ) {
+        val kwhTotal get() = kwhHome + kwhOut
+        val costTotal get() = costHome + costOut
+        val saving: Double? get() = combustion?.let { it - costTotal }
+        val eurPer100: Double? get() = km?.takeIf { it > 0 }?.let { costTotal / it * 100 }
+        val kwhPer100: Double? get() = km?.takeIf { it > 0 }?.let { kwhTotal / it * 100 }
+    }
+
+    fun agg(d: AppData, cars: List<Car>, cycle: Cycle): Agg {
+        val ms = cars.map { month(d, it, cycle) }
+        val allKm = ms.isNotEmpty() && ms.all { it.km != null }
+        return Agg(
+            km = if (allKm) ms.sumOf { it.km ?: 0 } else null,
+            kmEstimated = ms.any { it.kmInfo?.estimated == true },
+            kmPartial = ms.any { it.kmInfo?.partial == true },
+            kwhHome = ms.sumOf { it.kwhHome },
+            kwhSolar = ms.sumOf { it.kwhSolar },
+            kwhOut = ms.sumOf { it.kwhOut },
+            costHome = ms.sumOf { it.costHome },
+            costOut = ms.sumOf { it.costOut },
+            combustion = if (allKm && ms.all { it.combustionCost != null }) ms.sumOf { it.combustionCost ?: 0.0 } else null,
+            fuelPrice = ms.firstOrNull()?.fuelPrice,
+            refLabel = if (cars.size == 1) "${fmtNum(cars[0].refConsumption)} L/100" else "carros de referência",
+            missingCost = ms.any { it.missingCost },
+            split = ms.any { it.splitEstimated },
+            suspect = ms.any { it.suspectMissingOutside },
+        )
+    }
+
     fun totalSaving(d: AppData): Double {
         val cars = d.cars.filter { it.active && it.type == CarType.ELETRICO }
         return Cycles.all(d).sumOf { cy -> cars.sumOf { month(d, it, cy).saving ?: 0.0 } }

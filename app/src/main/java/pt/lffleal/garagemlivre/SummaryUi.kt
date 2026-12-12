@@ -23,21 +23,21 @@ import androidx.compose.ui.unit.dp
  * Totais e médias de um carro elétrico.
  * Totais: todos os períodos com km (incluindo o que está em curso). Médias: só os meses completos com km.
  */
-private class Totals(val months: List<Pair<Cycle, Calc.CarMonth>>) {
+private class Totals(val months: List<Pair<Cycle, Calc.Agg>>) {
     private val withKm = months.filter { it.second.km != null }
-    private val complete = withKm.filter { it.second.kmInfo?.partial != true }
+    private val complete = withKm.filter { !it.second.kmPartial }
     val km = withKm.sumOf { it.second.km ?: 0 }
     val kwhHome = months.sumOf { it.second.kwhHome }
     val kwhOut = months.sumOf { it.second.kwhOut }
     val costAll = months.sumOf { it.second.costTotal }
-    val diesel = withKm.sumOf { it.second.combustionCost ?: 0.0 }
+    val diesel = withKm.sumOf { it.second.combustion ?: 0.0 }
     val saving = withKm.sumOf { it.second.saving ?: 0.0 }
 
     val n = complete.size
     private val cKm = complete.sumOf { it.second.km ?: 0 }
     private val cKwh = complete.sumOf { it.second.kwhTotal }
     private val cCost = complete.sumOf { it.second.costTotal }
-    private val cDiesel = complete.sumOf { it.second.combustionCost ?: 0.0 }
+    private val cDiesel = complete.sumOf { it.second.combustion ?: 0.0 }
     private val cSaving = complete.sumOf { it.second.saving ?: 0.0 }
     val kwhPer100 = if (cKm > 0) cKwh / cKm * 100 else null
     val eurPer100 = if (cKm > 0) cCost / cKm * 100 else null
@@ -50,31 +50,33 @@ private class Totals(val months: List<Pair<Cycle, Calc.CarMonth>>) {
 
 @Composable
 fun SummaryScreen(d: AppData) {
-    val cars = d.cars.filter { it.active && it.type == CarType.ELETRICO }
+    val cars = CarFilter.cars(d)
     val cycles = Cycles.all(d)
     val current = Cycles.current(d.settings.cycleStartDay).key
-    val maintTotal = d.maintRecords.sumOf { it.cost ?: 0.0 }
+    val maint = d.maintRecords.filter { r -> cars.any { it.id == r.carId } }.sumOf { it.cost ?: 0.0 }
+    val t = Totals(cycles.reversed().map { it to Calc.agg(d, cars, it) })
+    val scope = if (cars.size == 1) cars[0].name else "Total"
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item { CarFilterChips(d) }
         if (cars.isEmpty()) item { Hint("Não há carros elétricos ativos (Definições → Carros).") }
-        cars.forEach { car ->
-            val t = Totals(cycles.reversed().map { it to Calc.month(d, car, it) })
-            item(key = "tot-" + car.id) {
-                InfoCard(if (cars.size > 1) car.name else "Desde o início", highlight = true) {
+        else {
+            item {
+                InfoCard("$scope · desde o início", highlight = true) {
                     StatRow("Poupança total", fmtEur(t.saving), bold = true, color = Green)
                     StatRow("Km feitos", "${t.km} km")
                     StatRow("Energia (casa + fora)", fmtKwh(t.kwhHome + t.kwhOut))
                     if (t.kwhOut > 0) Hint("Em casa ${fmtKwh(t.kwhHome)} · fora ${fmtKwh(t.kwhOut)}")
                     StatRow("Gasto em eletricidade", fmtEur(t.costAll))
                     StatRow("Teria gasto em gasóleo", fmtEur(t.diesel))
-                    if (maintTotal > 0 && cars.size == 1) StatRow("Gasto em manutenção", fmtEur(maintTotal))
+                    if (maint > 0) StatRow("Gasto em manutenção", fmtEur(maint))
                 }
             }
-            item(key = "med-" + car.id) {
+            item {
                 InfoCard("Médias") {
                     StatRow("Consumo", t.kwhPer100?.let { fmtNum(it) + " kWh/100 km" } ?: "—", bold = true)
                     StatRow("Custo elétrico", t.eurPer100?.let { fmtEur(it) + " /100 km" } ?: "—")
@@ -91,12 +93,12 @@ fun SummaryScreen(d: AppData) {
                     }
                 }
             }
-            item(key = "tab-" + car.id) {
+            item {
                 InfoCard("Mês a mês") {
                     TableRow("Período", "Km", "kWh/100", "€/100", "Poupança", header = true)
                     HorizontalDivider()
                     t.months.reversed().forEach { (cy, m) ->
-                        val partial = cy.key == current || m.kmInfo?.partial == true
+                        val partial = cy.key == current || m.kmPartial
                         TableRow(
                             cy.title.replace(" 20", " '").replace(" – ", "–") + if (partial) "*" else "",
                             m.km?.toString() ?: "—",

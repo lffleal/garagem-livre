@@ -37,31 +37,36 @@ import java.time.LocalDate
 fun SavingsScreen(d: AppData) {
     var kmDialog by remember { mutableStateOf<Pair<String?, KmReading?>?>(null) } // (carId, leitura a editar)
     var showReadings by remember { mutableStateOf(false) }
-    val elec = d.cars.filter { it.active && it.type == CarType.ELETRICO }
+    val cars = CarFilter.cars(d)
     val cycles = Cycles.all(d)
-    val total = Calc.totalSaving(d)
+    val aggs = cycles.map { it to Calc.agg(d, cars, it) }
+    val total = aggs.sumOf { it.second.saving ?: 0.0 }
+    val withSaving = aggs.count { it.second.saving != null && !it.second.kmPartial }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item { CarFilterChips(d) }
         item {
             InfoCard("Poupança acumulada", highlight = true) {
                 Text(fmtEur(total), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                val withSaving = cycles.count { cy -> elec.any { Calc.month(d, it, cy).saving != null } }
-                if (withSaving > 0) Hint("Média de ${fmtEur(total / withSaving)} por mês ($withSaving meses com km registados).")
+                if (withSaving > 0) {
+                    val complete = aggs.filter { it.second.saving != null && !it.second.kmPartial }.sumOf { it.second.saving ?: 0.0 }
+                    Hint("Média de ${fmtEur(complete / withSaving)} por mês ($withSaving meses completos).")
+                }
                 val price = Calc.dieselNow(d.settings)
                 Hint("Gasóleo de referência agora: ${price?.let { fmtNum(it, 3) + " €/L" } ?: "sem preço (Definições)"}")
                 androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { kmDialog = null to null }) { Text("Registar km") }
+                    Button(onClick = { kmDialog = cars.singleOrNull()?.id to null }) { Text("Registar km") }
                     androidx.compose.material3.OutlinedButton(onClick = { showReadings = true }) { Text("Leituras (${d.km.size})") }
                 }
             }
         }
-        if (elec.isEmpty()) item { Hint("Não há carros elétricos ativos (Definições → Carros).") }
-        items(cycles, key = { it.key }) { cy ->
-            CycleCard(d, cy, elec) { carId -> kmDialog = carId to null }
+        if (cars.isEmpty()) item { Hint("Não há carros elétricos ativos (Definições → Carros).") }
+        items(aggs, key = { it.first.key }) { (cy, a) ->
+            CycleCard(d, cy, a) { kmDialog = cars.singleOrNull()?.id to null }
         }
         item {
             Hint("A poupança de cada mês compara o custo dos carregamentos com o gasóleo que o carro de referência " +
@@ -75,41 +80,35 @@ fun SavingsScreen(d: AppData) {
 }
 
 @Composable
-private fun CycleCard(d: AppData, cy: Cycle, cars: List<Car>, onKm: (String) -> Unit) {
+private fun CycleCard(d: AppData, cy: Cycle, m: Calc.Agg, onKm: () -> Unit) {
     val isCurrent = cy.key == Cycles.current(d.settings.cycleStartDay).key
     InfoCard("${cy.title}${if (isCurrent) " (em curso)" else ""}") {
         Hint(cy.label)
-        cars.forEachIndexed { i, car ->
-            if (i > 0) HorizontalDivider()
-            val m = Calc.month(d, car, cy)
-            if (cars.size > 1) Text(car.name, fontWeight = FontWeight.SemiBold)
-            Column(Modifier.fillMaxWidth().clickable { onKm(car.id) }) {
-                val ki = m.kmInfo
-                val kmTxt = when {
-                    ki == null -> "registar →"
-                    ki.partial -> "${ki.km} km (até agora)"
-                    ki.estimated -> "${ki.km} km (estimado)"
-                    else -> "${ki.km} km"
-                }
-                StatRow("Km", kmTxt, color = if (ki == null) MaterialTheme.colorScheme.primary else Color.Unspecified)
+        Column(Modifier.fillMaxWidth().clickable { onKm() }) {
+            val kmTxt = when {
+                m.km == null -> "registar →"
+                m.kmPartial -> "${m.km} km (até agora)"
+                m.kmEstimated -> "${m.km} km (estimado)"
+                else -> "${m.km} km"
             }
-            val kwhTxt = buildString {
-                append(fmtKwh(m.kwhTotal))
-                if (m.kwhSolar > 0.05) append(" · ☀ ${fmtNum(m.kwhSolar)}")
-                if (m.kwhOut > 0) append(" · fora ${fmtNum(m.kwhOut)}")
-            }
-            StatRow("Energia", kwhTxt)
-            StatRow("Custo elétrico", fmtEur(m.costTotal))
-            m.combustionCost?.let {
-                StatRow("Em gasóleo (${fmtNum(car.refConsumption)} L/100 · ${fmtNum(m.fuelPrice ?: 0.0, 3)} €/L do mês)", fmtEur(it))
-            }
-            m.saving?.let { StatRow("Poupança", fmtEur(it), bold = true, color = if (it >= 0) Green else MaterialTheme.colorScheme.error) }
-            if (m.eurPer100 != null) StatRow("Custo por 100 km", "${fmtEur(m.eurPer100)} · ${fmtNum(m.kwhPer100 ?: 0.0)} kWh")
-            if (m.suspectMissingOutside) Hint("Poucos kWh para estes km: falta algum carregamento fora?", warn = true)
-            if (m.splitEstimated && cars.size > 1) Hint("Inclui carregamentos sem carro escolhido, divididos pelos km (estimado). Escolhe o carro em Energia.", warn = true)
-            if (m.missingCost) Hint("Há carregamentos sem custo (falta o preço do kWh).", warn = true)
-            if (m.km != null && m.fuelPrice == null) Hint("Falta o preço do gasóleo para calcular a poupança.", warn = true)
+            StatRow("Km", kmTxt, color = if (m.km == null) MaterialTheme.colorScheme.primary else Color.Unspecified)
         }
+        val kwhTxt = buildString {
+            append(fmtKwh(m.kwhTotal))
+            if (m.kwhSolar > 0.05) append(" · ☀ ${fmtNum(m.kwhSolar)}")
+            if (m.kwhOut > 0) append(" · fora ${fmtNum(m.kwhOut)}")
+        }
+        StatRow("Energia", kwhTxt)
+        StatRow("Custo elétrico", fmtEur(m.costTotal))
+        m.combustion?.let {
+            StatRow("Em gasóleo (${m.refLabel} · ${fmtNum(m.fuelPrice ?: 0.0, 3)} €/L do mês)", fmtEur(it))
+        }
+        m.saving?.let { StatRow("Poupança", fmtEur(it), bold = true, color = if (it >= 0) Green else MaterialTheme.colorScheme.error) }
+        if (m.eurPer100 != null) StatRow("Custo por 100 km", "${fmtEur(m.eurPer100)} · ${fmtNum(m.kwhPer100 ?: 0.0)} kWh")
+        if (m.suspect) Hint("Poucos kWh para estes km: falta algum carregamento fora?", warn = true)
+        if (m.split) Hint("Inclui carregamentos sem carro escolhido, divididos pelos km (estimado). Escolhe o carro em Energia.", warn = true)
+        if (m.missingCost) Hint("Há carregamentos sem custo (falta o preço do kWh).", warn = true)
+        if (m.km != null && m.fuelPrice == null) Hint("Falta o preço do gasóleo para calcular a poupança.", warn = true)
     }
 }
 

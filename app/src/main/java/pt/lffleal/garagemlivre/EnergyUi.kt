@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -64,61 +65,61 @@ fun EnergyScreen(d: AppData) {
     var addOut by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<Session?>(null) }
 
+    var open by remember { mutableStateOf(setOf<String>()) }
     val sd = d.settings.cycleStartDay
-    val cy = Cycles.current(sd)
+    val current = Cycles.current(sd).key
     val elec = d.cars.filter { it.active && it.type == CarType.ELETRICO }
-    val months = elec.map { Calc.month(d, it, cy) }
+    val cycles = Cycles.all(d)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            InfoCard("Este ciclo · ${cy.label}", highlight = true) {
-                val home = months.sumOf { it.kwhHome }
-                val sun = months.sumOf { it.kwhSolar }
-                StatRow("Em casa", fmtKwh(home) + if (sun > 0.05) "  (☀ ${fmtNum(sun)})" else "")
-                StatRow("Custo em casa", fmtEur(months.sumOf { it.costHome }))
-                val out = months.sumOf { it.kwhOut }
-                if (out > 0) StatRow("Fora", "${fmtKwh(out)} · ${fmtEur(months.sumOf { it.costOut })}")
-                StatRow("Total", fmtEur(months.sumOf { it.costTotal }), bold = true)
-                if (d.settings.priceKwh <= 0) Hint("Põe o preço do kWh em Definições para o custo ficar certo.", warn = true)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Button(
-                        enabled = !busy,
-                        onClick = {
-                            busy = true
-                            scope.launch {
-                                val msg = withContext(Dispatchers.IO) { Sync.run(ctx) }
-                                busy = false
-                                Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
-                            }
-                        },
-                    ) {
-                        if (busy) CircularProgressIndicator(Modifier.width(18.dp), strokeWidth = 2.dp)
-                        else Icon(Icons.Filled.Sync, null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Sincronizar V2C")
-                    }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Button(
+                    enabled = !busy,
+                    onClick = {
+                        busy = true
+                        scope.launch {
+                            val msg = withContext(Dispatchers.IO) { Sync.run(ctx) }
+                            busy = false
+                            Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+                        }
+                    },
+                ) {
+                    if (busy) CircularProgressIndicator(Modifier.width(18.dp), strokeWidth = 2.dp)
+                    else Icon(Icons.Filled.Sync, null)
                     Spacer(Modifier.width(8.dp))
-                    OutlinedButton(onClick = { addOut = true }) {
-                        Icon(Icons.Filled.Add, null)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Fora")
-                    }
+                    Text("Sincronizar V2C")
                 }
-                if (d.settings.lastSync > 0) Hint("Última sincronização ${fmtDateTime(d.settings.lastSync)}: ${d.settings.lastSyncMsg}")
-                else if (d.settings.apiKey.isBlank()) Hint("Põe o token da V2C em Definições para ver os carregamentos.", warn = true)
+                Spacer(Modifier.width(8.dp))
+                OutlinedButton(onClick = { addOut = true }) {
+                    Icon(Icons.Filled.Add, null)
+                    Spacer(Modifier.width(4.dp))
+                    Text("Fora")
+                }
             }
         }
-        val list = d.sessions.sortedByDescending { it.start }
-        if (list.isEmpty()) {
-            item { Hint("Ainda não há carregamentos.") }
+        item {
+            if (d.settings.lastSync > 0) Hint("Última sincronização ${fmtDateTime(d.settings.lastSync)}: ${d.settings.lastSyncMsg}")
+            else if (d.settings.apiKey.isBlank()) Hint("Põe o token da V2C em Definições para ver os carregamentos.", warn = true)
         }
-        items(list, key = { it.id }) { s ->
-            SessionRow(s, d, showCar = elec.size > 1) {
-                if (s.source == "FORA") editOut = s else detail = s
+        if (d.sessions.isEmpty()) item { Hint("Ainda não há carregamentos.") }
+        cycles.forEach { cy ->
+            val list = d.sessions.filter { cy.contains(it.start) }.sortedByDescending { it.start }
+            if (list.isEmpty() && cy.key != current) return@forEach
+            val isOpen = cy.key in open
+            item(key = "cy-" + cy.key) {
+                PeriodCard(cy, list, d, isOpen, cy.key == current) {
+                    open = if (isOpen) open - cy.key else open + cy.key
+                }
+            }
+            if (isOpen) items(list, key = { it.id }) { s ->
+                SessionRow(s, d, showCar = elec.size > 1) {
+                    if (s.source == "FORA") editOut = s else detail = s
+                }
             }
         }
     }
@@ -128,6 +129,34 @@ fun EnergyScreen(d: AppData) {
         OutsideDialog(d, editOut, sharedUri = shared, onClose = { addOut = false; editOut = null; Incoming.image.value = null })
     }
     detail?.let { s -> SessionDetail(s, d) { detail = null } }
+}
+
+/** Cartão de um período (21 a 20): totais; ao tocar abre/fecha a lista de carregamentos. */
+@Composable
+private fun PeriodCard(cy: Cycle, list: List<Session>, d: AppData, isOpen: Boolean, isCurrent: Boolean, onClick: () -> Unit) {
+    val home = list.filter { it.source != "FORA" }
+    val out = list.filter { it.source == "FORA" }
+    val kwh = list.sumOf { it.kwh }
+    val sun = home.sumOf { it.kwhSolar ?: 0.0 }
+    val cost = list.sumOf { Calc.cost(it, d.settings).cost ?: 0.0 }
+    Card(
+        Modifier.fillMaxWidth().clickable(onClick = onClick),
+        colors = if (isCurrent) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+        else CardDefaults.cardColors(),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(cy.title + if (isCurrent) " (em curso)" else "", style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(fmtEur(cost), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            }
+            val parts = mutableListOf(fmtKwh(kwh))
+            if (sun > 0.05) parts.add("☀ ${fmtNum(sun)} kWh")
+            if (out.isNotEmpty()) parts.add("fora ${fmtNum(out.sumOf { it.kwh })} kWh")
+            Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+            Hint("${list.size} carregamento(s) · ${cy.label}  " + if (isOpen) "▲ fechar" else "▼ ver")
+        }
+    }
 }
 
 @Composable

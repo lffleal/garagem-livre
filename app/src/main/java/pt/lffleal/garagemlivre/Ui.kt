@@ -162,7 +162,7 @@ fun MainScreen(tab: MutableState<String>) {
                         selected = t.key == current.key,
                         onClick = { tab.value = t.key },
                         icon = { Icon(t.icon, contentDescription = null) },
-                        label = { Text(t.title) },
+                        label = { Text(t.title, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
                     )
                 }
             }
@@ -206,6 +206,27 @@ fun UpdateDialog(r: Updater.Release) {
         },
         dismissButton = { TextButton(onClick = { UpdateState.dismissed.value = true }) { Text("Depois") } },
     )
+}
+
+/** Escolha "Total / carro" partilhada entre Resumo e Poupança. "" = total. */
+object CarFilter {
+    val selected = mutableStateOf("")
+
+    /** Carros a somar segundo a escolha (com um só elétrico, é sempre esse). */
+    fun cars(d: AppData): List<Car> {
+        val elec = d.cars.filter { it.active && it.type == CarType.ELETRICO }
+        val sel = selected.value
+        return if (sel.isBlank() || elec.size < 2) elec else elec.filter { it.id == sel }.ifEmpty { elec }
+    }
+}
+
+/** Botões [Total] [ID.4 Pro] [ID.3]… — só aparecem com dois ou mais carros elétricos. */
+@Composable
+fun CarFilterChips(d: AppData) {
+    val elec = d.cars.filter { it.active && it.type == CarType.ELETRICO }
+    if (elec.size < 2) return
+    val names = mapOf("" to "Total") + elec.associate { it.id to it.name }
+    ChipChoice(names.keys.toList(), CarFilter.selected.value, { names[it] ?: it }) { CarFilter.selected.value = it }
 }
 
 // ---------- peças comuns ----------
