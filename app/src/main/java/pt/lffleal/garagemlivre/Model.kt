@@ -63,6 +63,8 @@ data class Settings(
     val deviceId: String = "",
     val priceKwh: Double = 0.0,
     val solarCostKwh: Double = 0.0,
+    /** Usar o custo de cada carregamento calculado pela V2C (preço exato da EDP e desconto do sol). */
+    val useV2cCost: Boolean = true,
     val dieselMode: String = "BP_MISTO", // SIMPLES, ESPECIAL, MEDIA, BP_MISTO, MANUAL
     val dieselManual: Double? = null,
     val dieselSimples: Double? = null,
@@ -123,7 +125,7 @@ object Json {
         val s = d.settings
         o.put("settings", JSONObject()
             .put("apiKey", s.apiKey).put("deviceId", s.deviceId)
-            .put("priceKwh", s.priceKwh).put("solarCostKwh", s.solarCostKwh)
+            .put("priceKwh", s.priceKwh).put("solarCostKwh", s.solarCostKwh).put("useV2cCost", s.useV2cCost)
             .put("dieselMode", s.dieselMode).putOpt2("dieselManual", s.dieselManual)
             .putOpt2("dieselSimples", s.dieselSimples).putOpt2("dieselEspecial", s.dieselEspecial)
             .putOpt2("dieselSimplesBp", s.dieselSimplesBp).putOpt2("dieselEspecialBp", s.dieselEspecialBp)
@@ -181,6 +183,7 @@ object Json {
         val s = Settings(
             apiKey = so.optString("apiKey"), deviceId = so.optString("deviceId"),
             priceKwh = so.optDouble("priceKwh", 0.0), solarCostKwh = so.optDouble("solarCostKwh", 0.0),
+            useV2cCost = so.optBoolean("useV2cCost", true),
             dieselMode = so.optString("dieselMode", "BP_MISTO"), dieselManual = so.optDoubleOrNull("dieselManual"),
             dieselSimples = so.optDoubleOrNull("dieselSimples"), dieselEspecial = so.optDoubleOrNull("dieselEspecial"),
             dieselSimplesBp = so.optDoubleOrNull("dieselSimplesBp"), dieselEspecialBp = so.optDoubleOrNull("dieselEspecialBp"),

@@ -182,6 +182,7 @@ object Calc {
     /** Custo de um carregamento. Em casa: rede × preço + sol × custo do sol; se a V2C não der o sol, usa o custo da V2C. */
     fun cost(s: Session, st: Settings): SessionCost {
         if (s.source == "FORA") return SessionCost(s.manualCost, "pago fora")
+        if (st.useV2cCost && s.v2cCost != null) return SessionCost(s.v2cCost, "valor da V2C")
         val solar = s.kwhSolar
         if (solar != null && st.priceKwh > 0) {
             val grid = (s.kwh - solar).coerceAtLeast(0.0)

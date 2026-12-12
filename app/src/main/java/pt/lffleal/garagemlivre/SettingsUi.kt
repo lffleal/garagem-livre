@@ -117,7 +117,14 @@ fun SettingsScreen(d: AppData) {
         }
         item {
             InfoCard("Eletricidade") {
-                NumField("Preço do kWh com IVA (€)", price, { price = it })
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Usar o custo da V2C")
+                        Hint("Cada carregamento com o custo que a V2C calcula: o teu preço exato da EDP e o desconto do sol.")
+                    }
+                    Switch(checked = s.useV2cCost, onCheckedChange = { v -> Store.update { it.copy(settings = it.settings.copy(useV2cCost = v)) } })
+                }
+                NumField(if (s.useV2cCost) "Preço do kWh com IVA (€) — só se a V2C não der o custo" else "Preço do kWh com IVA (€)", price, { price = it })
                 Hint("Com a tua fatura EDP (desconto de 15% e IVA a 23%): 0,1759 €. Sem o desconto: cerca de 0,2068 €.")
                 NumField("Valor do kWh solar (€)", solar, { solar = it })
                 Hint("0 se não vendes o excedente; se vendes, o valor que recebes por kWh.")
