@@ -189,39 +189,22 @@ object UpdateState {
 @Composable
 fun UpdateDialog(r: Updater.Release) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var busy by remember { mutableStateOf(false) }
-    var msg by remember { mutableStateOf("") }
     AlertDialog(
-        onDismissRequest = { if (!busy) UpdateState.dismissed.value = true },
+        onDismissRequest = { UpdateState.dismissed.value = true },
         title = { Text("Nova versão ${r.version}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Tens a ${BuildConfig.VERSION_NAME}. A atualização instala por cima e mantém todos os dados.")
+                Text("Tens a ${BuildConfig.VERSION_NAME}. Carrega em Descarregar, abre o ficheiro quando terminar e instala por cima: mantém todos os dados.")
                 if (r.notes.isNotBlank()) Hint(r.notes.take(600))
-                if (busy) Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.padding(end = 8.dp))
-                    Text("A descarregar…")
-                }
-                if (msg.isNotBlank()) Hint(msg, warn = true)
             }
         },
         confirmButton = {
-            TextButton(enabled = !busy, onClick = {
-                busy = true
-                msg = ""
-                scope.launch {
-                    val apk = withContext(Dispatchers.IO) { runCatching { Updater.download(ctx, r) }.getOrNull() }
-                    if (apk == null) {
-                        msg = "Falhou o download. Tenta outra vez."
-                    } else if (!Updater.install(ctx, apk)) {
-                        msg = "Autoriza «Instalar apps desconhecidas» para a Garagem Livre e carrega outra vez em Atualizar."
-                    }
-                    busy = false
-                }
-            }) { Text("Atualizar") }
+            TextButton(onClick = {
+                Updater.openDownload(ctx, r)
+                UpdateState.dismissed.value = true
+            }) { Text("Descarregar") }
         },
-        dismissButton = { TextButton(enabled = !busy, onClick = { UpdateState.dismissed.value = true }) { Text("Depois") } },
+        dismissButton = { TextButton(onClick = { UpdateState.dismissed.value = true }) { Text("Depois") } },
     )
 }
 
