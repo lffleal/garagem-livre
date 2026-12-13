@@ -110,11 +110,6 @@ fun EnergyScreen(d: AppData) {
                 }
             }
         }
-        // Ligação recente com dados por preencher (km / % de bateria)
-        val pend = d.plugs.filter { System.currentTimeMillis() - it.plugAt < 3 * 86_400_000L }
-            .filter { it.socStart == null || it.km == null || (it.unplugAt != null && it.socEnd == null) }
-            .maxByOrNull { it.plugAt }
-        if (pend != null && d.settings.askSoc) item(key = "plug-" + pend.id) { PlugCard(d, pend) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("todos" to "Todos", "casa" to "Casa (V2C)", "fora" to "Fora").forEach { (k, l) ->
@@ -415,40 +410,4 @@ fun PhotoDialog(name: String, onClose: () -> Unit) {
         },
         confirmButton = { TextButton(onClick = onClose) { Text("Fechar") } },
     )
-}
-
-@Composable
-private fun PlugCard(d: AppData, p: Plug) {
-    var km by remember(p.id) { mutableStateOf(p.km?.toString() ?: "") }
-    var s0 by remember(p.id) { mutableStateOf(p.socStart?.toString() ?: "") }
-    var s1 by remember(p.id) { mutableStateOf(p.socEnd?.toString() ?: Plugs.estimateEnd(d, p)?.toString() ?: "") }
-    val ctx = LocalContext.current
-    Card(
-        Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = Palette.Amber50),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                if (p.unplugAt == null) "Carro ligado desde ${fmtDateTime(p.plugAt)}" else "Ligação de ${fmtDateTime(p.plugAt)}",
-                fontWeight = FontWeight.SemiBold, color = Palette.Amber800,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.weight(1f)) { NumField("Km ao ligar", km, { km = it.filter { c -> c.isDigit() } }, decimal = false) }
-                Box(Modifier.weight(1f)) { NumField("% ao ligar", s0, { s0 = it.filter { c -> c.isDigit() } }, decimal = false) }
-            }
-            if (p.unplugAt != null) NumField("% ao desligar", s1, { s1 = it.filter { c -> c.isDigit() } }, decimal = false)
-            Button(onClick = {
-                val k = km.toIntOrNull(); val a = s0.toIntOrNull()?.coerceIn(0, 100); val b = s1.toIntOrNull()?.coerceIn(0, 100)
-                Store.update { x ->
-                    var y = x.copy(plugs = x.plugs.map {
-                        if (it.id == p.id) it.copy(km = k ?: it.km, socStart = a ?: it.socStart, socEnd = if (p.unplugAt != null) b ?: it.socEnd else it.socEnd) else it
-                    })
-                    if (k != null) y = Plugs.saveKm(y, p.carId, p.plugAt, k)
-                    y
-                }
-                android.widget.Toast.makeText(ctx, "Guardado.", android.widget.Toast.LENGTH_SHORT).show()
-            }) { Text("Guardar") }
-            Hint("A % é a do painel do carro ou da app da VW. Escrita aqui, conta como sendo a do momento em que ligaste.")
-        }
-    }
 }

@@ -140,31 +140,6 @@ fun SettingsScreen(d: AppData) {
             }
         }
         item {
-            var cap by remember { mutableStateOf(fmtNum(s.batteryKwh, 1)) }
-            InfoCard("Bateria (ligar e desligar)") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Perguntar km e % de bateria")
-                        Hint("A cada 15 min a app vê se ligaste ou desligaste o carro ao Trydan. Ao ligar pergunta os km e a %; " +
-                            "ao desligar, a % final (com uma estimativa para confirmar). Dá o consumo real por semana.")
-                    }
-                    Switch(checked = s.askSoc, onCheckedChange = { v -> Store.update { it.copy(settings = it.settings.copy(askSoc = v)) } })
-                }
-                NumField("Capacidade útil da bateria (kWh)", cap, { cap = it })
-                Hint("ID.4 Pro: 77 kWh.")
-                OutlinedButton(onClick = capSave@{
-                    val c = parseNum(cap)
-                    if (c == null || c < 10 || c > 200) { toast("Capacidade inválida."); return@capSave }
-                    Store.update { it.copy(settings = it.settings.copy(batteryKwh = c)) }
-                    toast("Guardado.")
-                }) { Text("Guardar") }
-                val st = if (s.lastState.isNotBlank()) Plugs.parseState(s.lastState).state else null
-                Hint("Estado do carregador: " + when (s.lastChargeState) {
-                    0 -> "sem carro"; 1 -> "carro ligado"; 2 -> "a carregar"; else -> "ainda não lido"
-                } + if (s.lastState.isNotBlank() && st == null) " (não reconheci a resposta da V2C — manda print de «Dados em bruto»)" else "")
-            }
-        }
-        item {
             InfoCard("Gasóleo de referência") {
                 Text("Preço usado na poupança", fontWeight = FontWeight.SemiBold)
                 ChipChoice(Calc.MODES, s.dieselMode, { Calc.modeLabel(it, s.bpEspecialShare) }) { m ->
@@ -244,7 +219,7 @@ fun SettingsScreen(d: AppData) {
         }
     }
 
-    if (showRaw) RawDialog(s.lastRaw + "\n\n--- Estado do carregador (/device/reported) ---\n" + s.lastState.ifBlank { "(ainda não lido)" }) { showRaw = false }
+    if (showRaw) RawDialog(s.lastRaw) { showRaw = false }
     if (editCar != null || newCar) CarDialog(editCar) { editCar = null; newCar = false }
     if (importing) ImportDialog { importing = false }
 }

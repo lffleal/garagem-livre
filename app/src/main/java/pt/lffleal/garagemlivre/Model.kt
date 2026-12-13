@@ -46,15 +46,6 @@ data class Session(
 data class KmReading(val id: String, val carId: String, val cycleKey: String, val date: Long, val km: Int)
 
 /**
- * Uma ligação do carro ao carregador (de ligar a desligar a ficha). O utilizador indica a % de bateria
- * ao ligar e ao desligar, e os km ao ligar.
- */
-data class Plug(
-    val id: String, val carId: String, val plugAt: Long, val unplugAt: Long? = null,
-    val socStart: Int? = null, val socEnd: Int? = null, val km: Int? = null,
-)
-
-/**
  * Viagem longa: os seus km ficam nesses dias; o resto dos km entre duas leituras reparte-se por igual pelos dias.
  * [from] e [to] = início do primeiro e do último dia.
  */
@@ -105,15 +96,6 @@ data class Settings(
     val setupDone: Boolean = false,
     /** As viagens de agosto de 2026 já foram postas uma vez (o utilizador pode alterá-las ou apagá-las). */
     val tripsSeeded: Boolean = false,
-    /** Último estado do carregador visto (-1 = desconhecido, 0 = sem carro, 1 = ligado, 2 = a carregar). */
-    val lastChargeState: Int = -1,
-    val openPlugId: String = "",
-    /** Pedir a % de bateria ao ligar e desligar o carro. */
-    val askSoc: Boolean = true,
-    /** Capacidade útil da bateria (ID.4 Pro: 77 kWh). */
-    val batteryKwh: Double = 77.0,
-    /** Última resposta do estado do carregador (para diagnóstico). */
-    val lastState: String = "",
 )
 
 data class AppData(
@@ -122,7 +104,6 @@ data class AppData(
     val sessions: List<Session> = emptyList(),
     val km: List<KmReading> = emptyList(),
     val trips: List<Trip> = emptyList(),
-    val plugs: List<Plug> = emptyList(),
     val maintItems: List<MaintItem> = emptyList(),
     val maintRecords: List<MaintRecord> = emptyList(),
     /** Preço do gasóleo fixado à mão para um ciclo (sobrepõe-se ao cálculo). */
@@ -162,8 +143,7 @@ object Json {
             .put("lastSync", s.lastSync).put("lastSyncMsg", s.lastSyncMsg).put("lastRaw", s.lastRaw)
             .put("historyFrom", s.historyFrom).put("historyFmt", s.historyFmt).put("historyMsg", s.historyMsg)
             .put("cycleStartDay", s.cycleStartDay)
-            .put("notifiedKm", s.notifiedKm).put("notifiedFora", s.notifiedFora).put("notifiedMaint", s.notifiedMaint).put("notifiedUpdate", s.notifiedUpdate).put("setupDone", s.setupDone).put("tripsSeeded", s.tripsSeeded)
-            .put("lastChargeState", s.lastChargeState).put("openPlugId", s.openPlugId).put("askSoc", s.askSoc).put("batteryKwh", s.batteryKwh).put("lastState", s.lastState))
+            .put("notifiedKm", s.notifiedKm).put("notifiedFora", s.notifiedFora).put("notifiedMaint", s.notifiedMaint).put("notifiedUpdate", s.notifiedUpdate).put("setupDone", s.setupDone).put("tripsSeeded", s.tripsSeeded))
         o.put("cars", JSONArray(d.cars.map {
             JSONObject().put("id", it.id).put("name", it.name).put("type", it.type.name)
                 .put("refName", it.refName).put("refConsumption", it.refConsumption).put("active", it.active)
@@ -177,11 +157,6 @@ object Json {
         o.put("km", JSONArray(d.km.map {
             JSONObject().put("id", it.id).put("carId", it.carId).put("cycleKey", it.cycleKey)
                 .put("date", it.date).put("km", it.km)
-        }))
-        o.put("plugs", JSONArray(d.plugs.map {
-            JSONObject().put("id", it.id).put("carId", it.carId).put("plugAt", it.plugAt)
-                .put("unplugAt", it.unplugAt ?: JSONObject.NULL).put("socStart", it.socStart ?: JSONObject.NULL)
-                .put("socEnd", it.socEnd ?: JSONObject.NULL).put("km", it.km ?: JSONObject.NULL)
         }))
         o.put("trips", JSONArray(d.trips.map {
             JSONObject().put("id", it.id).put("carId", it.carId).put("name", it.name).put("from", it.from).put("to", it.to).put("km", it.km)
@@ -233,11 +208,6 @@ object Json {
             notifiedMaint = so.optString("notifiedMaint"), notifiedUpdate = so.optString("notifiedUpdate"),
             setupDone = so.optBoolean("setupDone", false),
             tripsSeeded = so.optBoolean("tripsSeeded", false),
-            lastChargeState = so.optInt("lastChargeState", -1),
-            openPlugId = so.optString("openPlugId", ""),
-            askSoc = so.optBoolean("askSoc", true),
-            batteryKwh = so.optDouble("batteryKwh", 77.0),
-            lastState = so.optString("lastState", ""),
         )
         val cars = o.optJSONArray("cars").mapObj {
             Car(it.getString("id"), it.optString("name"), runCatching { CarType.valueOf(it.optString("type")) }.getOrDefault(CarType.ELETRICO),
@@ -250,14 +220,6 @@ object Json {
         }
         val km = o.optJSONArray("km").mapObj {
             KmReading(it.getString("id"), it.optString("carId"), it.optString("cycleKey"), it.optLong("date"), it.optInt("km"))
-        }
-        fun JSONObject.optIntOrNull(k: String) = if (isNull(k) || !has(k)) null else optInt(k)
-        val plugs = o.optJSONArray("plugs").mapObj {
-            Plug(
-                it.getString("id"), it.optString("carId"), it.optLong("plugAt"),
-                if (it.isNull("unplugAt") || !it.has("unplugAt")) null else it.optLong("unplugAt"),
-                it.optIntOrNull("socStart"), it.optIntOrNull("socEnd"), it.optIntOrNull("km"),
-            )
         }
         val trips = o.optJSONArray("trips").mapObj {
             Trip(it.getString("id"), it.optString("carId"), it.optString("name"), it.optLong("from"), it.optLong("to"), it.optInt("km"))
@@ -276,7 +238,7 @@ object Json {
             o.optJSONObject(k)?.let { fo -> fo.keys().forEach { key -> fo.optDouble(key).takeIf { !it.isNaN() }?.let { m[key] = it } } }
             return m
         }
-        return AppData(s, cars, sessions, km, trips, plugs, items, recs, fuel, dmap("fuelLogSimples"), dmap("fuelLogEspecial"),
+        return AppData(s, cars, sessions, km, trips, items, recs, fuel, dmap("fuelLogSimples"), dmap("fuelLogEspecial"),
             dmap("fuelLogSimplesBp"), dmap("fuelLogEspecialBp"))
     }
 }

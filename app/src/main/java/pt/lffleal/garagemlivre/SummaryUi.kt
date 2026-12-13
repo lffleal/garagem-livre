@@ -177,20 +177,6 @@ fun SummaryScreen(d: AppData, onNav: (String) -> Unit) {
                 }
             }
         }
-        // Consumo semanal pela bateria (ligar/desligar com % e km)
-        val weeks = Plugs.weeks(d, cars.singleOrNull()?.id).take(6)
-        if (weeks.isNotEmpty()) item {
-            InfoCard("Consumo por semana") {
-                Hint("Pela bateria (% e km ao ligar e desligar), como no painel do carro.")
-                weeks.forEach { w ->
-                    val end = w.monday.plusDays(6)
-                    StatRow(
-                        "${w.monday.dayOfMonth}–${fmtDate(end.toMillis()).substring(0, 5)}",
-                        "${fmtInt(w.km)} km · ${fmtNum(w.per100)} kWh/100",
-                    )
-                }
-            }
-        }
         // Desde o início (0 km) até à última leitura
         item {
             InfoCard("Desde o início") {

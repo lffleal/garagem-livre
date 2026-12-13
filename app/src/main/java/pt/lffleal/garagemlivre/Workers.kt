@@ -43,11 +43,6 @@ object Work {
         )
         // A leitura das pinças (separador Solar) foi retirada: cancela o trabalho de quem tinha a 1.3.0.
         wm.cancelUniqueWork("solar")
-        // Estado do carregador a cada 15 min (mínimo do Android): deteta ligar/desligar o carro.
-        wm.enqueueUniquePeriodicWork(
-            "estado", ExistingPeriodicWorkPolicy.KEEP,
-            PeriodicWorkRequestBuilder<StateWorker>(15, TimeUnit.MINUTES).setConstraints(net).build(),
-        )
         wm.enqueueUniquePeriodicWork(
             "diario", ExistingPeriodicWorkPolicy.KEEP,
             PeriodicWorkRequestBuilder<DailyWorker>(6, TimeUnit.HOURS).build(),
