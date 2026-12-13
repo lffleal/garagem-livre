@@ -43,6 +43,8 @@ object Work {
         )
         // A leitura das pinças (separador Solar) foi retirada: cancela o trabalho de quem tinha a 1.3.0.
         wm.cancelUniqueWork("solar")
+        // A deteção de ligar/desligar o carro (1.9.0) foi retirada.
+        wm.cancelUniqueWork("estado")
         wm.enqueueUniquePeriodicWork(
             "diario", ExistingPeriodicWorkPolicy.KEEP,
             PeriodicWorkRequestBuilder<DailyWorker>(6, TimeUnit.HOURS).build(),
