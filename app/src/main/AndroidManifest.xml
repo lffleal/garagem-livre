@@ -43,6 +43,9 @@
                 android:resource="@xml/file_paths" />
         </provider>
         <receiver
+            android:name=".PlugReceiver"
+            android:exported="false" />
+        <receiver
             android:name=".AssignCarReceiver"
             android:exported="false" />
 
