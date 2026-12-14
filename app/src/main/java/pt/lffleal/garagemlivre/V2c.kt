@@ -235,7 +235,7 @@ object Sync {
     private fun merge(found: List<Session>, raw: String): List<Session> {
         val news = ArrayList<Session>()
         Store.update { cur ->
-            val multi = cur.cars.count { it.active && it.type == CarType.ELETRICO } > 1
+            val multi = cur.cars.count { it.active && it.type == CarType.ELETRICO } > 1 || cur.settings.askCarAlways
             val byId = cur.sessions.associateBy { it.id }.toMutableMap()
             for (s in found) {
                 val old = byId[s.id]
@@ -256,7 +256,7 @@ object Sync {
     private fun askCar(ctx: Context?, news: List<Session>) {
         if (ctx == null) return
         val cars = Store.current.cars.filter { it.active && it.type == CarType.ELETRICO }
-        if (cars.size < 2) return
+        if (cars.isEmpty() || (cars.size < 2 && !Store.current.settings.askCarAlways)) return
         val recent = System.currentTimeMillis() - 3 * 86_400_000L
         news.filter { !it.assigned && it.start >= recent }.sortedBy { it.start }.takeLast(3).forEach { Notif.askCar(ctx, it, cars) }
     }

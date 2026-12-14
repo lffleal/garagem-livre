@@ -96,6 +96,8 @@ data class Settings(
     val setupDone: Boolean = false,
     /** As viagens de agosto de 2026 já foram postas uma vez (o utilizador pode alterá-las ou apagá-las). */
     val tripsSeeded: Boolean = false,
+    /** Perguntar o carro depois de cada carregamento em casa, mesmo com um só carro elétrico. */
+    val askCarAlways: Boolean = true,
 )
 
 data class AppData(
@@ -143,7 +145,7 @@ object Json {
             .put("lastSync", s.lastSync).put("lastSyncMsg", s.lastSyncMsg).put("lastRaw", s.lastRaw)
             .put("historyFrom", s.historyFrom).put("historyFmt", s.historyFmt).put("historyMsg", s.historyMsg)
             .put("cycleStartDay", s.cycleStartDay)
-            .put("notifiedKm", s.notifiedKm).put("notifiedFora", s.notifiedFora).put("notifiedMaint", s.notifiedMaint).put("notifiedUpdate", s.notifiedUpdate).put("setupDone", s.setupDone).put("tripsSeeded", s.tripsSeeded))
+            .put("notifiedKm", s.notifiedKm).put("notifiedFora", s.notifiedFora).put("notifiedMaint", s.notifiedMaint).put("notifiedUpdate", s.notifiedUpdate).put("setupDone", s.setupDone).put("tripsSeeded", s.tripsSeeded).put("askCarAlways", s.askCarAlways))
         o.put("cars", JSONArray(d.cars.map {
             JSONObject().put("id", it.id).put("name", it.name).put("type", it.type.name)
                 .put("refName", it.refName).put("refConsumption", it.refConsumption).put("active", it.active)
@@ -208,6 +210,7 @@ object Json {
             notifiedMaint = so.optString("notifiedMaint"), notifiedUpdate = so.optString("notifiedUpdate"),
             setupDone = so.optBoolean("setupDone", false),
             tripsSeeded = so.optBoolean("tripsSeeded", false),
+            askCarAlways = so.optBoolean("askCarAlways", true),
         )
         val cars = o.optJSONArray("cars").mapObj {
             Car(it.getString("id"), it.optString("name"), runCatching { CarType.valueOf(it.optString("type")) }.getOrDefault(CarType.ELETRICO),

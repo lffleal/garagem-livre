@@ -134,7 +134,7 @@ fun EnergyScreen(d: AppData) {
                 }
             }
             if (isOpen) items(list, key = { it.id }) { s ->
-                SessionRow(s, d, showCar = elec.size > 1) {
+                SessionRow(s, d, showCar = elec.size > 1 || d.settings.askCarAlways) {
                     if (s.source == "FORA") editOut = s else detail = s
                 }
             }
@@ -243,7 +243,7 @@ private fun SessionDetail(s: Session, d: AppData, onClose: () -> Unit) {
                 StatRow("Custo (V2C)", fmtEur(s.v2cCost))
                 StatRow("Custo (app)", fmtEur(Calc.cost(s, d.settings).cost), bold = true)
                 StatRow("Fim", fmtDateTime(s.end))
-                if (elec.size > 1) {
+                if (elec.size > 1 || d.settings.askCarAlways) {
                     Text("Carro", fontWeight = FontWeight.SemiBold)
                     ChipChoice(elec.map { it.id }, carId, { id -> elec.first { it.id == id }.name }) { carId = it }
                 }

@@ -187,6 +187,13 @@ fun SettingsScreen(d: AppData) {
                     }
                 }
                 OutlinedButton(onClick = { newCar = true }) { Text("Adicionar carro") }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Perguntar sempre o carro")
+                        Hint("Depois de cada carregamento em casa chega uma notificação para escolheres o carro, mesmo só com um carro elétrico.")
+                    }
+                    Switch(checked = s.askCarAlways, onCheckedChange = { v -> Store.update { it.copy(settings = it.settings.copy(askCarAlways = v)) } })
+                }
             }
         }
         item {
