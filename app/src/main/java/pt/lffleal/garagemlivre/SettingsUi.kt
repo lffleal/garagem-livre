@@ -2,7 +2,6 @@
 
 package pt.lffleal.garagemlivre
 
-import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -59,7 +58,6 @@ fun SettingsScreen(d: AppData) {
     var showRaw by remember { mutableStateOf(false) }
     var editCar by remember { mutableStateOf<Car?>(null) }
     var newCar by remember { mutableStateOf(false) }
-    var importing by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var histFrom by remember { mutableStateOf(fmtDate(if (s.historyFrom > 0) s.historyFrom else Sync.historyStart().toMillis())) }
 
@@ -197,17 +195,10 @@ fun SettingsScreen(d: AppData) {
             }
         }
         item {
-            InfoCard("Cópia de segurança e versão") {
-                Hint("Guarda todos os dados num texto que podes enviar para ti (email, Drive…).")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = {
-                        val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-                            .putExtra(Intent.EXTRA_SUBJECT, "Garagem Livre - cópia ${fmtDate(System.currentTimeMillis())}")
-                            .putExtra(Intent.EXTRA_TEXT, Store.exportJson())
-                        ctx.startActivity(Intent.createChooser(send, "Exportar dados"))
-                    }) { Text("Exportar") }
-                    OutlinedButton(onClick = { importing = true }) { Text("Importar") }
-                }
+            BackupCard(d)
+        }
+        item {
+            InfoCard("Versão") {
                 Hint("Versão ${BuildConfig.VERSION_NAME}")
                 OutlinedButton(enabled = !busy, onClick = {
                     busy = true
@@ -228,7 +219,6 @@ fun SettingsScreen(d: AppData) {
 
     if (showRaw) RawDialog(s.lastRaw) { showRaw = false }
     if (editCar != null || newCar) CarDialog(editCar) { editCar = null; newCar = false }
-    if (importing) ImportDialog { importing = false }
 }
 
 @Composable
@@ -252,28 +242,4 @@ private fun RawDialog(raw: String, onClose: () -> Unit) {
 @Composable
 private fun CarDialog(car: Car?, onClose: () -> Unit) {
     CarForm(car, onClose)
-}
-
-@Composable
-private fun ImportDialog(onClose: () -> Unit) {
-    val ctx = LocalContext.current
-    var text by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("Importar cópia") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Hint("Cola aqui o texto exportado. Substitui todos os dados atuais.", warn = true)
-                OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 300.dp))
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                val ok = runCatching { Store.importJson(text.trim()) }.isSuccess
-                Toast.makeText(ctx, if (ok) "Dados importados." else "Texto inválido.", Toast.LENGTH_LONG).show()
-                if (ok) onClose()
-            }) { Text("Importar") }
-        },
-        dismissButton = { TextButton(onClick = onClose) { Text("Cancelar") } },
-    )
 }

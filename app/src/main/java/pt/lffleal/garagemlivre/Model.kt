@@ -133,8 +133,13 @@ private fun JSONObject.putOpt2(k: String, v: Any?): JSONObject {
 }
 
 object Json {
+    /** Marca e versão do formato do ficheiro (para reconhecer uma cópia da Garagem Livre ao importar). */
+    const val APP = "garagem-livre"
+    const val FORMAT = 1
+
     fun encode(d: AppData): String {
         val o = JSONObject()
+        o.put("app", APP).put("formato", FORMAT)
         val s = d.settings
         o.put("settings", JSONObject()
             .put("apiKey", s.apiKey).put("deviceId", s.deviceId)
@@ -193,8 +198,26 @@ object Json {
         return out
     }
 
+    /**
+     * Confirma que o texto é uma cópia da Garagem Livre (e não outro JSON qualquer, que daria dados vazios).
+     * Devolve null se estiver bem, ou a razão em português.
+     */
+    fun problem(text: String): String? {
+        val o = runCatching { JSONObject(text.trim()) }.getOrNull() ?: return "Não é um ficheiro de dados válido (JSON)."
+        if (o.has("app") && o.optString("app") != APP) return "Este ficheiro é de outra app («${o.optString("app")}»)."
+        if (o.optInt("formato", 1) > FORMAT) return "Esta cópia foi feita por uma versão mais recente da app. Atualiza a app primeiro."
+        if (o.optJSONObject("settings") == null || o.optJSONArray("cars") == null) return "Não parece uma cópia da Garagem Livre (faltam as definições ou os carros)."
+        return null
+    }
+
+    /** As respostas da V2C antigas eram guardadas com espaços e quebras de linha; ficam compactas. */
+    private fun compact(raw: String): String =
+        if (raw.contains('\n')) runCatching { JSONObject(raw).toString() }.getOrDefault(raw) else raw
+
+    /** Lê o ficheiro. Lança uma exceção se o texto não for uma cópia da Garagem Livre. */
     fun decode(text: String): AppData {
-        val o = JSONObject(text)
+        problem(text)?.let { throw IllegalArgumentException(it) }
+        val o = JSONObject(text.trim())
         val so = o.optJSONObject("settings") ?: JSONObject()
         val s = Settings(
             apiKey = so.optString("apiKey"), deviceId = so.optString("deviceId"),
@@ -222,7 +245,7 @@ object Json {
         val sessions = o.optJSONArray("sessions").mapObj {
             Session(it.getString("id"), it.optString("carId"), it.optLong("start"), it.optLong("end"), it.optDouble("kwh", 0.0),
                 it.optDoubleOrNull("kwhSolar"), it.optDoubleOrNull("v2cCost"), it.optDoubleOrNull("manualCost"),
-                it.optString("source", "CASA"), it.optString("note"), it.optString("raw"), it.optString("photo"), it.optBoolean("assigned", true))
+                it.optString("source", "CASA"), it.optString("note"), compact(it.optString("raw")), it.optString("photo"), it.optBoolean("assigned", true))
         }
         val km = o.optJSONArray("km").mapObj {
             KmReading(it.getString("id"), it.optString("carId"), it.optString("cycleKey"), it.optLong("date"), it.optInt("km"))

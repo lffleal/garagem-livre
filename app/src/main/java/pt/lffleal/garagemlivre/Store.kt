@@ -15,16 +15,24 @@ object Store {
     private val _data = MutableStateFlow(AppData())
     val data: StateFlow<AppData> = _data
 
+    /** Aviso para mostrar ao abrir a app (por exemplo: o ficheiro estava estragado e foi recuperada uma cópia). */
+    val notice = MutableStateFlow<String?>(null)
+
+    /** true = não se conseguiu pôr de parte um ficheiro estragado: não se grava por cima dele. */
+    @Volatile private var blocked = false
+
     fun init(ctx: Context) {
         synchronized(lock) {
             if (file != null) return
             val f = File(ctx.filesDir, "garagem.json")
             file = f
-            val loaded = if (f.exists()) runCatching { Json.decode(f.readText()) }.getOrNull() else null
+            Backup.init(ctx.filesDir)
+            val loaded = load(f)
             // Instalações anteriores à configuração inicial já tinham carro: não voltam a perguntar.
             _data.value = loaded?.let { if (!it.settings.setupDone && it.cars.isNotEmpty()) it.copy(settings = it.settings.copy(setupDone = true)) else it }
                 ?: Defaults.firstRun()
-            if (loaded == null) save()
+            // Primeira vez, ou dados recuperados de uma cópia: grava já o ficheiro principal.
+            if (loaded == null || !f.exists()) save()
             seedTrips()
             askRecent(ctx.applicationContext)
         }
@@ -48,7 +56,7 @@ object Store {
 
     /**
      * Viagens de agosto de 2026 indicadas pelo utilizador (uma vez só): Aguiar da Beira (1/8, ida e volta)
-     * e Algarve (8 a 15/8). Km aproximados por estrada desde Penafiel; podem ser corrigidos em Poupança → Viagens.
+     * e Algarve (8 a 15/8). Km aproximados por estrada desde Penafiel; veem-se e corrigem-se em Poupança → Viagens longas.
      */
     private fun seedTrips() {
         val d = _data.value
@@ -62,7 +70,54 @@ object Store {
         save()
     }
 
+    /**
+     * Lê o ficheiro de dados. Nunca grava por cima de um ficheiro que não se conseguiu ler:
+     * esse fica guardado à parte e a app tenta a cópia automática mais recente.
+     */
+    private fun load(f: File): AppData? {
+        val tmp = File(f.parentFile, f.name + ".tmp")
+        if (!f.exists()) {
+            // A gravação foi interrompida entre escrever o temporário e trocá-lo pelo ficheiro.
+            if (tmp.exists()) runCatching { Json.decode(tmp.readText()) }.getOrNull()?.let { return it }
+            // Sem ficheiro mas com cópias: o ficheiro desapareceu (não é a primeira vez que a app abre).
+            return Backup.newestValid()?.let { (b, d) ->
+                notice.value = "O ficheiro de dados não existia. Foi recuperada a cópia automática de ${b.label}."
+                d
+            }
+        }
+        val text = runCatching { f.readText() }.getOrNull()
+        text?.let { t -> runCatching { Json.decode(t) }.getOrNull()?.let { return it } }
+        // Estragado: põe-no de parte antes de qualquer gravação.
+        val bad = File(f.parentFile, "garagem-estragado-" + System.currentTimeMillis() + ".json")
+        if (!f.renameTo(bad) && runCatching { f.copyTo(bad, overwrite = true) }.isFailure) {
+            blocked = true
+            notice.value = "Não consegui ler o ficheiro de dados nem guardá-lo à parte. A app não vai gravar nada " +
+                "para não o estragar mais. Importa uma cópia em Definições ou contacta quem te ajuda com a app."
+            return null
+        }
+        val rec = Backup.newestValid()
+        notice.value = if (rec != null)
+            "O ficheiro de dados estava estragado e não se conseguiu ler (ficou guardado como ${bad.name}). " +
+                "Foi recuperada a cópia automática de ${rec.first.label}. As alterações feitas depois disso perderam-se."
+        else
+            "O ficheiro de dados estava estragado e não se conseguiu ler (ficou guardado como ${bad.name}). " +
+                "Não há cópias automáticas: a app começa vazia. Se tiveres uma cópia exportada, importa-a em Definições."
+        return rec?.second
+    }
+
     val current: AppData get() = _data.value
+
+    /** Só para os testes: esquece o ficheiro e os dados em memória, para voltar a correr [init]. */
+    @androidx.annotation.VisibleForTesting
+    internal fun resetForTests() {
+        synchronized(lock) {
+            flush()
+            file = null
+            blocked = false
+            _data.value = AppData()
+            notice.value = null
+        }
+    }
 
     fun update(fn: (AppData) -> AppData) {
         synchronized(lock) {
@@ -79,7 +134,7 @@ object Store {
     private val pending = AtomicBoolean(false)
 
     private fun save() {
-        if (file == null) return
+        if (file == null || blocked) return
         if (pending.compareAndSet(false, true)) writer.execute {
             pending.set(false)
             runCatching { write(_data.value) }
@@ -93,6 +148,9 @@ object Store {
 
     private fun write(d: AppData) {
         val f = file ?: return
+        if (blocked) return
+        // Antes da primeira gravação do dia, o ficheiro de ontem fica como cópia automática.
+        runCatching { Backup.daily(f) }
         val tmp = File(f.parentFile, f.name + ".tmp")
         tmp.writeText(Json.encode(d))
         if (!tmp.renameTo(f)) {
@@ -101,11 +159,16 @@ object Store {
         }
     }
 
-    fun exportJson(): String = Json.encode(_data.value)
-
-    fun importJson(text: String) {
-        val d = Json.decode(text)
+    /**
+     * Substitui todos os dados por [d] (importação ou cópia automática).
+     * Antes disso guarda uma cópia dos dados atuais, para se poder voltar atrás.
+     */
+    fun replaceAll(d: AppData, why: String) {
+        flush()
+        runCatching { Backup.snapshot(Json.encode(_data.value), why) }
+        blocked = false
         update { d }
+        flush()
     }
 }
 

@@ -12,8 +12,8 @@ android {
         applicationId = "pt.lffleal.garagemlivre"
         minSdk = 26
         targetSdk = 35
-        versionCode = 26
-        versionName = "1.10.1"
+        versionCode = 27
+        versionName = "1.11.0"
     }
 
     signingConfigs {
@@ -49,9 +49,13 @@ android {
         compose = true
         buildConfig = true
     }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
     lint {
-        checkReleaseBuilds = false
-        abortOnError = false
+        // Erros do lint param a compilação (os avisos não). Corre no GitHub antes de cada versão.
+        abortOnError = true
+        checkReleaseBuilds = true
     }
 }
 
@@ -68,4 +72,11 @@ dependencies {
     // Leitura de texto dos prints pelo serviço do próprio Android (Google Play Services).
     // Não mete o motor de OCR dentro da APK (o modelo incluído fazia o Play Protect bloquear a app).
     implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
+
+    // Testes automáticos (correm no computador, sem telemóvel): ./gradlew testDebugUnitTest
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.test:core:1.6.1")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
