@@ -22,7 +22,7 @@ import java.time.LocalDate
 
 /** Os ecrãs novos abrem e respondem (sem telemóvel). */
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class, sdk = [34])
+@Config(application = Application::class)
 class ScreensTest {
     @get:Rule val compose = createComposeRule()
 

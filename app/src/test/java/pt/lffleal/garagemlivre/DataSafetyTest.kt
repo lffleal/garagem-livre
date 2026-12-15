@@ -24,7 +24,7 @@ import java.util.zip.ZipOutputStream
 
 /** Proteção dos dados: ficheiro estragado, importação, cópias automáticas e exportação. */
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class, sdk = [34])
+@Config(application = Application::class)
 class DataSafetyTest {
     private lateinit var ctx: Context
     private lateinit var dir: File

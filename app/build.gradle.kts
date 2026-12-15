@@ -80,3 +80,21 @@ dependencies {
     testImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
+
+// Robolectric precisa de uma cópia do Android para correr os testes. Em vez de a descarregar a meio dos testes
+// (sem repetições: um erro de rede fazia falhar a versão), o Gradle descarrega-a antes, com cache e repetições,
+// e os testes correm sem rede. A versão tem de corresponder ao sdk de src/test/resources/robolectric.properties.
+val robolectricAndroid: Configuration by configurations.creating
+dependencies {
+    robolectricAndroid("org.robolectric:android-all-instrumented:15-robolectric-12650502-i7")
+}
+val robolectricJars = layout.buildDirectory.dir("robolectric-jars")
+val copyRobolectricJars = tasks.register<Copy>("copyRobolectricJars") {
+    from(robolectricAndroid)
+    into(robolectricJars)
+}
+tasks.withType<Test>().configureEach {
+    dependsOn(copyRobolectricJars)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", robolectricJars.get().asFile.absolutePath)
+}
