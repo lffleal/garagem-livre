@@ -77,16 +77,20 @@ fun maintIcon(name: String): androidx.compose.ui.graphics.vector.ImageVector {
 @Composable
 fun MaintScreen(d: AppData) {
     val cars = d.cars.filter { it.active }.ifEmpty { d.cars }
+    val tabs = CarFilter.show(d)
     var carId by remember { mutableStateOf(cars.firstOrNull()?.id ?: "") }
-    if (cars.none { it.id == carId }) carId = cars.firstOrNull()?.id ?: ""
+    if (tabs) carId = CarFilter.selected.value // "" = Total
+    else if (cars.none { it.id == carId }) carId = cars.firstOrNull()?.id ?: ""
+    val ids = if (carId.isBlank()) cars.map { it.id }.toSet() else setOf(carId)
+    val total = carId.isBlank()
     var recordFor by remember { mutableStateOf<Pair<MaintItem, MaintRecord?>?>(null) }
     var editItem by remember { mutableStateOf<MaintItem?>(null) }
     var newItem by remember { mutableStateOf(false) }
 
-    val items = d.maintItems.filter { it.carId == carId }
+    val items = d.maintItems.filter { it.carId in ids }
     val dues = items.map { Calc.due(d, it) }
         .sortedWith(compareBy<Calc.Due>({ !it.overdue }, { !it.soon }, { it.daysLeft ?: Long.MAX_VALUE }))
-    val records = d.maintRecords.filter { it.carId == carId }.sortedByDescending { it.date }
+    val records = d.maintRecords.filter { it.carId in ids }.sortedByDescending { it.date }
     val year = LocalDate.now(ZONE).year
     val yearCost = records.filter { it.date.toDate().year == year }.sumOf { it.cost ?: 0.0 }
 
@@ -95,17 +99,19 @@ fun MaintScreen(d: AppData) {
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (cars.size > 1) item {
+        if (cars.size > 1 && !tabs) item {
             ChipChoice(cars.map { it.id }, carId, { id -> cars.first { it.id == id }.name }) { carId = it }
         }
         item {
-            InfoCard(cars.firstOrNull { it.id == carId }?.name ?: "Carro", highlight = true) {
-                StatRow("Km atuais (último registo)", Calc.latestKm(d, carId)?.let { "$it km" } ?: "—")
+            InfoCard(if (total) "Todos os carros" else cars.firstOrNull { it.id == carId }?.name ?: "Carro", highlight = true) {
+                if (total) cars.forEach { c -> StatRow(c.name, Calc.latestKm(d, c.id)?.let { "$it km" } ?: "—") }
+                else StatRow("Km atuais (último registo)", Calc.latestKm(d, carId)?.let { "$it km" } ?: "—")
                 StatRow("Gasto em manutenção em $year", fmtEur(yearCost), bold = true)
                 Hint("Toca num item para registar que foi feito. O lápis muda o nome e os intervalos.")
             }
         }
         items(dues, key = { it.item.id }) { du ->
+            if (total && cars.size > 1) Hint(cars.firstOrNull { it.id == du.item.carId }?.name ?: "")
             DueRow(du, onDone = { recordFor = du.item to null }, onEdit = { editItem = du.item })
         }
         item {
@@ -133,7 +139,7 @@ fun MaintScreen(d: AppData) {
     }
 
     recordFor?.let { (item, rec) -> RecordDialog(d, item, rec) { recordFor = null } }
-    if (editItem != null || newItem) ItemDialog(carId, editItem) { editItem = null; newItem = false }
+    if (editItem != null || newItem) ItemDialog(carId.ifBlank { cars.firstOrNull()?.id ?: "" }, editItem) { editItem = null; newItem = false }
 }
 
 @Composable

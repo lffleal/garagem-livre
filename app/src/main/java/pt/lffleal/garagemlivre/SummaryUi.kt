@@ -111,7 +111,7 @@ fun SummaryScreen(d: AppData, onNav: (String) -> Unit) {
             Box {
                 Row(
                     Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
-                        .clickable(enabled = elec.size > 1) { menu = true }.padding(vertical = 4.dp),
+                        .clickable(enabled = elec.size > 1 && !CarFilter.show(d)) { menu = true }.padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
@@ -127,7 +127,7 @@ fun SummaryScreen(d: AppData, onNav: (String) -> Unit) {
                         ).joinToString(" · ")
                         if (sub.isNotBlank()) Hint(sub)
                     }
-                    if (elec.size > 1) Icon(Icons.Filled.ExpandMore, null)
+                    if (elec.size > 1 && !CarFilter.show(d)) Icon(Icons.Filled.ExpandMore, null)
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Todos os carros") }, onClick = { CarFilter.selected.value = ""; menu = false })

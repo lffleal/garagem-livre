@@ -60,7 +60,6 @@ fun SavingsScreen(d: AppData) {
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { CarFilterChips(d) }
         item {
             Card(
                 Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,

@@ -72,7 +72,7 @@ fun EnergyScreen(d: AppData) {
 
     var open by remember { mutableStateOf(setOf<String>()) }
     var src by remember { mutableStateOf("todos") } // todos / casa / fora
-    fun pick(x: Session) = when (src) { "casa" -> x.source != "FORA"; "fora" -> x.source == "FORA"; else -> true }
+    fun pick(x: Session) = CarFilter.matches(d, x) && when (src) { "casa" -> x.source != "FORA"; "fora" -> x.source == "FORA"; else -> true }
     val sd = d.settings.cycleStartDay
     val current = Cycles.current(sd).key
     val elec = d.cars.filter { it.active && it.type == CarType.ELETRICO }

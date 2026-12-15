@@ -212,13 +212,16 @@ fun MainScreen(tab: MutableState<String>) {
             }
         },
     ) { pad ->
-        Box(Modifier.padding(pad)) {
-            when (current.key) {
-                "resumo" -> SummaryScreen(data) { tab.value = it }
-                "energia" -> EnergyScreen(data)
-                "poupanca" -> SavingsScreen(data)
-                "manutencao" -> MaintScreen(data)
-                else -> SettingsScreen(data)
+        Column(Modifier.padding(pad)) {
+            if (current.key != "definicoes") CarTabs(data)
+            Box(Modifier.weight(1f)) {
+                when (current.key) {
+                    "resumo" -> SummaryScreen(data) { tab.value = it }
+                    "energia" -> EnergyScreen(data)
+                    "poupanca" -> SavingsScreen(data)
+                    "manutencao" -> MaintScreen(data)
+                    else -> SettingsScreen(data)
+                }
             }
         }
     }
@@ -277,24 +280,51 @@ fun UpdateDialog(r: Updater.Release) {
 
 /** Escolha "Total / carro" partilhada entre Resumo e Poupança. "" = total. */
 object CarFilter {
+    /** "" = Total (todos os carros); senão o id do carro escolhido no separador. */
     val selected = mutableStateOf("")
 
-    /** Carros a somar segundo a escolha (com um só elétrico, é sempre esse). */
+    /** Separadores por carro: com 2+ elétricos, ou com um só enquanto «Perguntar sempre o carro» está ligado. */
+    fun show(d: AppData): Boolean {
+        val n = d.cars.count { it.active && it.type == CarType.ELETRICO }
+        return n >= 2 || (n >= 1 && d.settings.askCarAlways)
+    }
+
+    /** Carros a somar segundo o separador escolhido. */
     fun cars(d: AppData): List<Car> {
         val elec = d.cars.filter { it.active && it.type == CarType.ELETRICO }
         val sel = selected.value
-        return if (sel.isBlank() || elec.size < 2) elec else elec.filter { it.id == sel }.ifEmpty { elec }
+        return if (sel.isBlank() || !show(d)) elec else elec.filter { it.id == sel }.ifEmpty { elec }
+    }
+
+    /** Este carregamento conta no separador escolhido? (os sem carro escolhido aparecem sempre) */
+    fun matches(d: AppData, s: Session): Boolean {
+        val sel = selected.value
+        return sel.isBlank() || !show(d) || s.carId == sel || (!s.assigned && s.source != "FORA")
     }
 }
 
-/** Botões [Total] [ID.4 Pro] [ID.3]… — só aparecem com dois ou mais carros elétricos. */
+/** Separadores [ID.4 Pro] [2.º carro] … [Total] no topo de cada secção. */
 @Composable
-fun CarFilterChips(d: AppData) {
+fun CarTabs(d: AppData) {
+    if (!CarFilter.show(d)) return
     val elec = d.cars.filter { it.active && it.type == CarType.ELETRICO }
-    if (elec.size < 2) return
-    val names = mapOf("" to "Total") + elec.associate { it.id to it.name }
-    ChipChoice(names.keys.toList(), CarFilter.selected.value, { names[it] ?: it }) { CarFilter.selected.value = it }
+    val keys = elec.map { it.id } + ""
+    val sel = CarFilter.selected.value.takeIf { it in keys } ?: ""
+    val idx = keys.indexOf(sel).coerceAtLeast(0)
+    androidx.compose.material3.TabRow(selectedTabIndex = idx) {
+        keys.forEachIndexed { i, k ->
+            androidx.compose.material3.Tab(
+                selected = i == idx,
+                onClick = { CarFilter.selected.value = k },
+                text = { Text(elec.firstOrNull { it.id == k }?.name ?: "Total", maxLines = 1) },
+            )
+        }
+    }
 }
+
+/** Antigo seletor por botões (substituído pelos separadores). */
+@Composable
+fun CarFilterChips(d: AppData) {}
 
 // ---------- peças comuns ----------
 
