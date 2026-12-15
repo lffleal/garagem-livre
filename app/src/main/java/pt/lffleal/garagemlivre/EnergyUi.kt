@@ -110,6 +110,30 @@ fun EnergyScreen(d: AppData) {
                 }
             }
         }
+        // Carregamentos à espera que se escolha o carro
+        val elecCars = d.cars.filter { it.active && it.type == CarType.ELETRICO }
+        val toAsk = d.sessions.filter { !it.assigned && it.source != "FORA" && System.currentTimeMillis() - it.start < 14 * 86_400_000L }
+            .sortedByDescending { it.start }
+        if (toAsk.isNotEmpty() && elecCars.isNotEmpty()) item(key = "por-escolher") {
+            Card(
+                Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = Palette.Amber50),
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Que carro carregou?", fontWeight = FontWeight.SemiBold, color = Palette.Amber800)
+                    toAsk.forEach { x ->
+                        Text("${fmtDateTime(x.start)} · ${fmtKwh(x.kwh)}", color = Palette.Amber800, style = MaterialTheme.typography.bodyMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            elecCars.forEach { c ->
+                                OutlinedButton(onClick = {
+                                    Store.update { a -> a.copy(sessions = a.sessions.map { if (it.id == x.id) it.copy(carId = c.id, assigned = true) else it }) }
+                                }) { Text(c.name) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("todos" to "Todos", "casa" to "Casa (V2C)", "fora" to "Fora").forEach { (k, l) ->

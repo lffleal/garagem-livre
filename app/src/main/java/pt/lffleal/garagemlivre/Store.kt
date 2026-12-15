@@ -23,7 +23,24 @@ object Store {
                 ?: Defaults.firstRun()
             if (loaded == null) save()
             seedTrips()
+            askRecent(ctx.applicationContext)
         }
+    }
+
+    /** Uma vez: os carregamentos em casa dos últimos 3 dias passam a "carro por escolher" e chega a pergunta. */
+    private fun askRecent(ctx: Context) {
+        val d = _data.value
+        if (d.settings.askMigrated || !d.settings.askCarAlways) return
+        val since = System.currentTimeMillis() - 3 * 86_400_000L
+        val ids = d.sessions.filter { it.source != "FORA" && it.start >= since }.map { it.id }.toSet()
+        _data.value = d.copy(
+            sessions = d.sessions.map { if (it.id in ids) it.copy(assigned = false) else it },
+            settings = d.settings.copy(askMigrated = true),
+        )
+        save()
+        val cars = d.cars.filter { it.active && it.type == CarType.ELETRICO }
+        if (cars.isNotEmpty()) _data.value.sessions.filter { it.id in ids }.sortedBy { it.start }.takeLast(3)
+            .forEach { runCatching { Notif.askCar(ctx, it, cars) } }
     }
 
     /**
