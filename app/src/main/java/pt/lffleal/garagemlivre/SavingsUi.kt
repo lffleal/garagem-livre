@@ -51,7 +51,7 @@ fun SavingsScreen(d: AppData) {
     var showReadings by remember { mutableStateOf(false) }
     val cars = CarFilter.cars(d)
     val cycles = Cycles.all(d)
-    val aggs = cycles.map { it to Calc.agg(d, cars, it) }
+    val aggs = remember(d, cars, cycles) { cycles.map { it to Calc.agg(d, cars, it) } }
     val total = aggs.sumOf { it.second.saving ?: 0.0 }
     val withSaving = aggs.count { it.second.saving != null && !it.second.kmPartial }
 

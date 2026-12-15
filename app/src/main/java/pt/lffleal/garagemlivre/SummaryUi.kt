@@ -91,7 +91,7 @@ fun SummaryScreen(d: AppData, onNav: (String) -> Unit) {
     val cars = CarFilter.cars(d)
     val cycles = Cycles.all(d)
     val current = Cycles.current(d.settings.cycleStartDay).key
-    val t = Totals(cycles.reversed().map { it to Calc.agg(d, cars, it) })
+    val t = remember(d, cars, cycles) { Totals(cycles.reversed().map { it to Calc.agg(d, cars, it) }) }
     var kmOpen by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
 

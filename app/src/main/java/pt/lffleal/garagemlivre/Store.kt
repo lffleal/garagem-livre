@@ -4,6 +4,9 @@ import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Todos os dados num único ficheiro JSON no telemóvel. O ecrã observa [data]. */
 object Store {
@@ -68,10 +71,30 @@ object Store {
         }
     }
 
+    /**
+     * Gravação em segundo plano, numa só thread, sempre com o estado mais recente: o ecrã não espera pelo disco
+     * e várias alterações seguidas dão uma só escrita.
+     */
+    private val writer = Executors.newSingleThreadExecutor { r -> Thread(r, "garagem-save").apply { isDaemon = true } }
+    private val pending = AtomicBoolean(false)
+
     private fun save() {
+        if (file == null) return
+        if (pending.compareAndSet(false, true)) writer.execute {
+            pending.set(false)
+            runCatching { write(_data.value) }
+        }
+    }
+
+    /** Espera que a última alteração esteja no disco (antes de um processo em segundo plano terminar). */
+    fun flush() {
+        runCatching { writer.submit {}.get(10, TimeUnit.SECONDS) }
+    }
+
+    private fun write(d: AppData) {
         val f = file ?: return
         val tmp = File(f.parentFile, f.name + ".tmp")
-        tmp.writeText(Json.encode(_data.value))
+        tmp.writeText(Json.encode(d))
         if (!tmp.renameTo(f)) {
             f.writeText(tmp.readText())
             tmp.delete()
