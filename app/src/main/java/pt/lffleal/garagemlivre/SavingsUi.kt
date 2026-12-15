@@ -49,9 +49,11 @@ import java.time.LocalDate
 fun SavingsScreen(d: AppData) {
     var kmDialog by remember { mutableStateOf<Pair<String?, KmReading?>?>(null) } // (carId, leitura a editar)
     var showReadings by remember { mutableStateOf(false) }
+    var tripDialog by remember { mutableStateOf<Trip?>(null) }
+    var newTrip by remember { mutableStateOf(false) }
     val cars = CarFilter.cars(d)
     val cycles = Cycles.all(d)
-    val aggs = cycles.map { it to Calc.agg(d, cars, it) }
+    val aggs = remember(d, cars, cycles) { cycles.map { it to Calc.agg(d, cars, it) } }
     val total = aggs.sumOf { it.second.saving ?: 0.0 }
     val withSaving = aggs.count { it.second.saving != null && !it.second.kmPartial }
 
@@ -88,6 +90,7 @@ fun SavingsScreen(d: AppData) {
         items(aggs, key = { it.first.key }) { (cy, a) ->
             CycleCard(d, cy, a) { kmDialog = cars.singleOrNull()?.id to null }
         }
+        item { TripsCard(d) { t -> if (t == null) newTrip = true else tripDialog = t } }
         item {
             Hint("Cada período vai de 21 a 20, como a fatura da EDP, e compara o que gastaste em eletricidade com o gasóleo " +
                 "que o carro antigo gastaria nos mesmos km. «≈» = km estimados entre leituras. Toca nos km para registar uma leitura.")
@@ -95,6 +98,7 @@ fun SavingsScreen(d: AppData) {
     }
 
     kmDialog?.let { (carId, edit) -> KmDialog(d, carId, edit) { kmDialog = null } }
+    if (newTrip || tripDialog != null) TripDialog(d, tripDialog) { newTrip = false; tripDialog = null }
     if (showReadings) ReadingsDialog(d, onEdit = { r -> showReadings = false; kmDialog = r.carId to r }) { showReadings = false }
 }
 
@@ -254,3 +258,74 @@ private fun ReadingsDialog(d: AppData, onEdit: (KmReading) -> Unit, onClose: () 
     )
 }
 
+
+/**
+ * Viagens longas: os km de cada viagem ficam nesses dias, e o resto dos km entre duas leituras reparte-se
+ * pelos outros dias. Assim os meses com viagens não "emprestam" km aos meses vizinhos.
+ */
+@Composable
+private fun TripsCard(d: AppData, onOpen: (Trip?) -> Unit) {
+    val cars = d.cars.associateBy { it.id }
+    InfoCard("Viagens longas") {
+        Hint("Os km de cada viagem contam nesses dias. O resto dos km entre duas leituras reparte-se pelos outros dias.")
+        if (d.trips.isEmpty()) Hint("Nenhuma viagem registada.")
+        d.trips.sortedByDescending { it.from }.forEach { t ->
+            val days = if (t.from == t.to) fmtDate(t.from) else "${fmtDate(t.from)} a ${fmtDate(t.to)}"
+            Column(Modifier.fillMaxWidth().clickable { onOpen(t) }.padding(vertical = 4.dp)) {
+                StatRow(t.name.ifBlank { "Viagem" }, "${fmtInt(t.km)} km")
+                Hint(days + if (cars.size > 1) " · ${cars[t.carId]?.name ?: ""}" else "")
+            }
+        }
+        androidx.compose.material3.OutlinedButton(onClick = { onOpen(null) }) { Text("Nova viagem") }
+    }
+}
+
+@Composable
+private fun TripDialog(d: AppData, edit: Trip?, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val cars = d.cars.filter { it.active }.ifEmpty { d.cars }
+    var name by remember { mutableStateOf(edit?.name ?: "") }
+    var carId by remember { mutableStateOf(edit?.carId ?: CarFilter.cars(d).singleOrNull()?.id ?: cars.firstOrNull()?.id ?: "") }
+    var from by remember { mutableStateOf(edit?.let { fmtDate(it.from) } ?: "") }
+    var to by remember { mutableStateOf(edit?.let { fmtDate(it.to) } ?: "") }
+    var km by remember { mutableStateOf(edit?.km?.toString() ?: "") }
+
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(if (edit == null) "Nova viagem" else "Editar viagem") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextField1("Nome (ex.: Algarve)", name, { name = it })
+                if (cars.size > 1) ChipChoice(cars.map { it.id }, carId, { id -> cars.first { it.id == id }.name }) { carId = it }
+                DateField("Primeiro dia", from, { from = it; if (to.isBlank()) to = it })
+                DateField("Último dia", to, { to = it })
+                NumField("Km da viagem (aproximados)", km, { km = it.filter { c -> c.isDigit() } }, decimal = false)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = save@{
+                val a = parseDate(from)
+                val b = parseDate(to) ?: a
+                val k = km.toIntOrNull()
+                if (a == null || b == null || k == null || k <= 0 || carId.isBlank()) {
+                    Toast.makeText(ctx, "Confirma as datas e os km.", Toast.LENGTH_LONG).show()
+                    return@save
+                }
+                if (b.isBefore(a)) {
+                    Toast.makeText(ctx, "O último dia é antes do primeiro.", Toast.LENGTH_LONG).show()
+                    return@save
+                }
+                val t = Trip(edit?.id ?: newId(), carId, name.trim(), a.toMillis(), b.toMillis(), k)
+                Store.update { s -> s.copy(trips = s.trips.filter { it.id != t.id } + t) }
+                onClose()
+            }) { Text("Guardar") }
+        },
+        dismissButton = {
+            if (edit != null) TextButton(onClick = {
+                Store.update { s -> s.copy(trips = s.trips.filter { it.id != edit.id }) }
+                onClose()
+            }) { Text("Apagar", color = MaterialTheme.colorScheme.error) }
+            else TextButton(onClick = onClose) { Text("Cancelar") }
+        },
+    )
+}

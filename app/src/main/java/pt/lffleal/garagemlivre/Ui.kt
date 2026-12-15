@@ -186,6 +186,7 @@ private val TABS = listOf(
 @Composable
 fun MainScreen(tab: MutableState<String>) {
     val data by Store.data.collectAsState()
+    StoreNotice()
     if (!data.settings.setupDone) {
         SetupScreen()
         return

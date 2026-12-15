@@ -3,6 +3,7 @@ name: Compilar APK
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -29,6 +30,12 @@ jobs:
           fi
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/garagem.jks"
           echo "KEYSTORE_PATH=$RUNNER_TEMP/garagem.jks" >> "$GITHUB_ENV"
+      # Verificação do Android: um erro aqui impede a versão.
+      - name: Verificar (lint)
+        run: bash ./gradlew lintRelease --stacktrace
+      # Testes automáticos (dados, cópias, ecrãs). Um teste falhado impede a versão.
+      - name: Testes
+        run: bash ./gradlew testDebugUnitTest --stacktrace
       - name: Compilar
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -45,7 +52,9 @@ jobs:
         with:
           name: GaragemLivre-apk
           path: GaragemLivre.apk
+      # Só o main publica versões (os telemóveis atualizam a partir daqui). Os pull requests só compilam.
       - name: Publicar versão
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.apk.outputs.version }}-${{ github.run_number }}

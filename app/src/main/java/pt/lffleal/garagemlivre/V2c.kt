@@ -170,7 +170,7 @@ object V2c {
         val id = o.opt("id")?.toString()?.takeIf { it.isNotBlank() && it != "null" } ?: "$deviceId-$start"
         return Session(
             id = "v2c-$id", carId = carId, start = start, end = maxOf(end, start), kwh = kwh,
-            kwhSolar = solar, v2cCost = costFv ?: cost, source = "CASA", raw = o.toString(2),
+            kwhSolar = solar, v2cCost = costFv ?: cost, source = "CASA", raw = o.toString(),
         )
     }
 
@@ -211,7 +211,7 @@ object V2c {
 
         return Session(
             id = "v2c-$id", carId = carId, start = start, end = maxOf(end, start), kwh = kwh,
-            kwhSolar = solar?.coerceIn(0.0, kwh), v2cCost = cost, source = "CASA", raw = o.toString(2),
+            kwhSolar = solar?.coerceIn(0.0, kwh), v2cCost = cost, source = "CASA", raw = o.toString(),
         )
     }
 

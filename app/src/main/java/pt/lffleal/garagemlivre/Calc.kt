@@ -80,7 +80,9 @@ object Cycles {
     fun current(startDay: Int) = of(LocalDate.now(ZONE), startDay)
 
     /** Ciclos entre o primeiro dado registado e o atual, do mais recente para o mais antigo. */
-    fun all(d: AppData): List<Cycle> {
+    fun all(d: AppData): List<Cycle> = Calc.index(d).cycles
+
+    internal fun compute(d: AppData): List<Cycle> {
         val sd = d.settings.cycleStartDay
         val dates = d.sessions.map { it.start.toDate() } + d.km.map { Calc.kmDate(it, sd).toDate() }
         val cur = current(sd)
@@ -114,6 +116,48 @@ object FuelHistory {
 }
 
 object Calc {
+    /**
+     * Resultados já calculados para um [AppData]. Os dados são imutáveis e o Store troca o objeto a cada
+     * alteração, por isso basta comparar a identidade (e o dia de hoje, por causa do ciclo em curso).
+     * Assim os ecrãs podem pedir o mesmo período várias vezes sem refazer as contas.
+     */
+    internal class Index(val d: AppData, val today: LocalDate) {
+        val sd = d.settings.cycleStartDay
+        val cycles: List<Cycle> by lazy { Cycles.compute(d) }
+        /** Carregamentos por ciclo (chave do ciclo). */
+        val sessionsByCycle: Map<String, List<Session>> by lazy { d.sessions.groupBy { Cycles.of(it.start.toDate(), sd).key } }
+        /** Leituras de cada carro (instante, km), por ordem de data. */
+        val readings: Map<String, List<Pair<Long, Int>>> by lazy {
+            d.km.groupBy { it.carId }.mapValues { (_, l) -> l.map { kmDate(it, sd) to it.km }.sortedBy { it.first } }
+        }
+        /** Instante da leitura mais recente de cada carro. */
+        val lastReading: Map<String, KmReading> by lazy {
+            d.km.groupBy { it.carId }.mapValues { (_, l) -> l.maxBy { kmDate(it, sd) } }
+        }
+        val elec: List<Car> by lazy { d.cars.filter { it.active && it.type == CarType.ELETRICO } }
+        val kmFor = java.util.concurrent.ConcurrentHashMap<Pair<String, Cycle>, Opt<KmInfo>>()
+        val dieselMonth = java.util.concurrent.ConcurrentHashMap<String, Opt<Double>>()
+        val dieselFor = java.util.concurrent.ConcurrentHashMap<Cycle, Opt<Double>>()
+        val month = java.util.concurrent.ConcurrentHashMap<Pair<Car, Cycle>, CarMonth>()
+        val latestKm = java.util.concurrent.ConcurrentHashMap<String, Opt<Int>>()
+    }
+
+    /** Embrulho para guardar null nos mapas concorrentes. */
+    internal class Opt<T>(val v: T?)
+
+    @Volatile private var lastIndex: Index? = null
+
+    internal fun index(d: AppData): Index {
+        val today = LocalDate.now(ZONE)
+        lastIndex?.let { if (it.d === d && it.today == today) return it }
+        return Index(d, today).also { lastIndex = it }
+    }
+
+    /** Carregamentos que começaram no ciclo, pela ordem em que estão guardados. */
+    fun sessionsIn(d: AppData, cycle: Cycle): List<Session> =
+        if (cycle == Cycles.ofKey(cycle.key, d.settings.cycleStartDay)) index(d).sessionsByCycle[cycle.key] ?: emptyList()
+        else d.sessions.filter { cycle.contains(it.start) }
+
     /** Mistura simples/especial na proporção [shareEspecial]; se faltar um, usa o outro. */
     private fun mix(simples: Double?, especial: Double?, shareEspecial: Double): Double? = when {
         simples != null && especial != null -> simples * (1 - shareEspecial) + especial * shareEspecial
@@ -149,7 +193,10 @@ object Calc {
      * 2) média mensal oficial da DGEG guardada em [FuelHistory] (sem dados por marca: a BP usa a média geral);
      * 3) preço de hoje.
      */
-    fun dieselMonth(d: AppData, month: String): Double? {
+    fun dieselMonth(d: AppData, month: String): Double? =
+        index(d).dieselMonth.getOrPut(month) { Opt(dieselMonthRaw(d, month)) }.v
+
+    private fun dieselMonthRaw(d: AppData, month: String): Double? {
         val s = d.settings
         if (s.dieselMode == "MANUAL") return s.dieselManual ?: dieselNow(s)
         fun logAvg(m: Map<String, Double>) = m.filterKeys { it.startsWith(month) }.values.takeIf { it.size >= 5 }?.average()
@@ -165,8 +212,12 @@ object Calc {
 
     /** Preço do gasóleo de um ciclo: média dos dias do ciclo, cada um com o preço médio do seu mês. */
     fun dieselFor(d: AppData, cycle: Cycle): Double? {
+        val ix = index(d)
+        return ix.dieselFor.getOrPut(cycle) { Opt(dieselForRaw(d, cycle, ix.today)) }.v
+    }
+
+    private fun dieselForRaw(d: AppData, cycle: Cycle, today: LocalDate): Double? {
         d.fuelByCycle[cycle.key]?.let { return it }
-        val today = LocalDate.now(ZONE)
         var day = cycle.start
         val last = if (cycle.end.isAfter(today)) today else cycle.end
         var sum = 0.0
@@ -206,8 +257,7 @@ object Calc {
     data class KmAt(val km: Double, val exact: Boolean)
 
     fun kmAt(d: AppData, carId: String, ms: Long): KmAt? {
-        val sd = d.settings.cycleStartDay
-        val rs = d.km.filter { it.carId == carId }.map { kmDate(it, sd) to it.km }.sortedBy { it.first }
+        val rs = index(d).readings[carId] ?: return null
         if (rs.isEmpty()) return null
         rs.firstOrNull { kotlin.math.abs(it.first - ms) <= DAY }?.let { return KmAt(it.second.toDouble(), true) }
         val before = rs.lastOrNull { it.first <= ms } ?: return null
@@ -231,14 +281,17 @@ object Calc {
     data class KmInfo(val km: Int, val estimated: Boolean, val partial: Boolean)
 
     /** Km feitos no ciclo. No ciclo em curso conta até à última leitura ("até agora"). */
-    fun kmFor(d: AppData, carId: String, cycle: Cycle): KmInfo? {
+    fun kmFor(d: AppData, carId: String, cycle: Cycle): KmInfo? =
+        index(d).kmFor.getOrPut(carId to cycle) { Opt(kmForRaw(d, carId, cycle)) }.v
+
+    private fun kmForRaw(d: AppData, carId: String, cycle: Cycle): KmInfo? {
         val sd = d.settings.cycleStartDay
         val startMs = cycle.prev(sd).end.toMillis() + 20 * 3600_000L
         val endMs = cycle.end.toMillis() + 20 * 3600_000L
         val a = kmAt(d, carId, startMs) ?: return null
         var partial = false
         val b = kmAt(d, carId, endMs) ?: run {
-            val last = d.km.filter { it.carId == carId }.maxByOrNull { kmDate(it, sd) } ?: return null
+            val last = index(d).lastReading[carId] ?: return null
             val lastMs = kmDate(last, sd)
             if (lastMs <= startMs + DAY || lastMs > endMs) return null
             partial = true
@@ -281,26 +334,30 @@ object Calc {
      * Parte de um carregamento de casa ainda sem carro escolhido que cabe a [car]:
      * proporcional aos km de cada carro elétrico nesse ciclo; sem km, fica todo no carro provisório.
      */
-    private fun shareOf(d: AppData, s: Session, car: Car, cycle: Cycle, elec: List<Car>): Double {
+    private fun shareOf(s: Session, car: Car, elec: List<Car>, kms: () -> Map<String, Int>): Double {
         if (s.assigned || s.source == "FORA" || elec.size < 2) return if (s.carId == car.id) 1.0 else 0.0
-        val kms = elec.associate { it.id to (kmFor(d, it.id, cycle)?.km ?: 0) }
-        val total = kms.values.sum()
+        val k = kms()
+        val total = k.values.sum()
         if (total <= 0) return if (s.carId == car.id) 1.0 else 0.0
-        return (kms[car.id] ?: 0).toDouble() / total
+        return (k[car.id] ?: 0).toDouble() / total
     }
 
-    fun month(d: AppData, car: Car, cycle: Cycle): CarMonth {
-        val elec = d.cars.filter { it.active && it.type == CarType.ELETRICO }
+    fun month(d: AppData, car: Car, cycle: Cycle): CarMonth =
+        index(d).month.getOrPut(car to cycle) { monthRaw(d, car, cycle) }
+
+    private fun monthRaw(d: AppData, car: Car, cycle: Cycle): CarMonth {
+        val elec = index(d).elec
+        // Km de cada elétrico no ciclo: só preciso se houver carregamentos sem carro escolhido.
+        val kms by lazy { elec.associate { it.id to (kmFor(d, it.id, cycle)?.km ?: 0) } }
         var kwhHome = 0.0; var solar = 0.0; var kwhOut = 0.0; var costHome = 0.0; var costOut = 0.0
         var missing = false; var split = false
         val kmInfo = kmFor(d, car.id, cycle)
         // Período em curso: os km só vão até à última leitura, por isso a energia também só conta até esse dia.
         val until = if (kmInfo?.partial == true)
-            d.km.filter { it.carId == car.id }.maxOfOrNull { kmDate(it, d.settings.cycleStartDay) }?.plus(DAY) else null
-        for (s in d.sessions) {
-            if (!cycle.contains(s.start)) continue
+            index(d).lastReading[car.id]?.let { kmDate(it, d.settings.cycleStartDay) }?.plus(DAY) else null
+        for (s in sessionsIn(d, cycle)) {
             if (until != null && s.start >= until) continue
-            val f = shareOf(d, s, car, cycle, elec)
+            val f = shareOf(s, car, elec) { kms }
             if (f <= 0.0) continue
             if (f < 1.0 || !s.assigned) split = true
             val c = cost(s, d.settings)
@@ -370,7 +427,10 @@ object Calc {
         val soon get() = !overdue && ((kmLeft != null && kmLeft <= 1500) || (daysLeft != null && daysLeft <= 30))
     }
 
-    fun latestKm(d: AppData, carId: String): Int? {
+    fun latestKm(d: AppData, carId: String): Int? =
+        index(d).latestKm.getOrPut(carId) { Opt(latestKmRaw(d, carId)) }.v
+
+    private fun latestKmRaw(d: AppData, carId: String): Int? {
         val a = d.km.filter { it.carId == carId }.maxOfOrNull { it.km }
         val b = d.maintRecords.filter { it.carId == carId }.mapNotNull { it.km }.maxOrNull()
         return listOfNotNull(a, b).maxOrNull()

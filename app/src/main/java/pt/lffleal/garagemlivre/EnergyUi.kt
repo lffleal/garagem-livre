@@ -77,7 +77,11 @@ fun EnergyScreen(d: AppData) {
     val current = Cycles.current(sd).key
     val elec = d.cars.filter { it.active && it.type == CarType.ELETRICO }
     val cycles = Cycles.all(d)
-    val maxKwh = cycles.maxOfOrNull { cy -> d.sessions.filter { cy.contains(it.start) && pick(it) }.sumOf { it.kwh } }?.coerceAtLeast(1.0) ?: 1.0
+    // Carregamentos de cada período (já filtrados e ordenados), só refeitos quando os dados ou os filtros mudam.
+    val byCycle = remember(d, cycles, src, CarFilter.selected.value) {
+        cycles.associate { cy -> cy.key to Calc.sessionsIn(d, cy).filter { pick(it) }.sortedByDescending { it.start } }
+    }
+    val maxKwh = byCycle.values.maxOfOrNull { l -> l.sumOf { it.kwh } }?.coerceAtLeast(1.0) ?: 1.0
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -145,11 +149,11 @@ fun EnergyScreen(d: AppData) {
             if (d.settings.lastSync > 0) Hint("Última sincronização ${fmtDateTime(d.settings.lastSync)}: ${d.settings.lastSyncMsg}")
             else if (d.settings.apiKey.isBlank()) Hint("Põe o token da V2C em Definições para ver os carregamentos.", warn = true)
         }
-        if (d.sessions.none { pick(it) }) item {
+        if (byCycle.values.all { it.isEmpty() }) item {
             Hint(if (src == "fora") "Ainda não há carregamentos fora. Toca em «Fora» para ler prints ou registar à mão." else "Ainda não há carregamentos.")
         }
         cycles.forEach { cy ->
-            val list = d.sessions.filter { cy.contains(it.start) && pick(it) }.sortedByDescending { it.start }
+            val list = byCycle[cy.key] ?: emptyList()
             if (list.isEmpty() && (cy.key != current || src == "fora")) return@forEach
             val isOpen = cy.key in open
             item(key = "cy-" + cy.key) {

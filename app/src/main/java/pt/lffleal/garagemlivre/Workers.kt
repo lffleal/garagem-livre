@@ -56,6 +56,7 @@ class SyncWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         Store.init(applicationContext)
         Sync.run(applicationContext)
+        Store.flush()
         Result.success()
     }
 }
@@ -121,6 +122,7 @@ class DailyWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
                 Store.update { it.copy(settings = it.settings.copy(notifiedUpdate = r.version)) }
             }
         }
+        Store.flush()
         Result.success()
     }
 }
@@ -150,6 +152,9 @@ class AssignCarReceiver : android.content.BroadcastReceiver() {
             a.copy(sessions = a.sessions.map { if (it.id == sid) it.copy(carId = cid, assigned = true) else it })
         }
         NotificationManagerCompat.from(ctx).cancel(intent.getIntExtra("notif", 0))
+        // O Android pode terminar o processo logo a seguir: a escolha tem de ficar gravada.
+        val pr = goAsync()
+        Thread { Store.flush(); pr.finish() }.start()
     }
 }
 
