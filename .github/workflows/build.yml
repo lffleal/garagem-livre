@@ -48,13 +48,21 @@ jobs:
           VERSION=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts | head -1)
           cp app/build/outputs/apk/release/app-release.apk GaragemLivre.apk
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          # Já há uma versão publicada com este número (ex.: só mudaram testes)? Então não se publica outra.
+          if git ls-remote --tags origin "refs/tags/v$VERSION-*" | grep -q .; then
+            echo "new=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::A versão $VERSION já está publicada: não se publica outra vez."
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: GaragemLivre-apk
           path: GaragemLivre.apk
-      # Só o main publica versões (os telemóveis atualizam a partir daqui). Os pull requests só compilam.
+      # Só o main publica versões (os telemóveis atualizam a partir daqui), e só quando o número da versão muda.
+      # Os pull requests só compilam e testam.
       - name: Publicar versão
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && steps.apk.outputs.new == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.apk.outputs.version }}-${{ github.run_number }}
