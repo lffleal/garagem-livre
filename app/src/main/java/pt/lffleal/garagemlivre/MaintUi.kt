@@ -24,6 +24,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Air
+import androidx.compose.material.icons.filled.AcUnit
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.CarRepair
 import androidx.compose.material.icons.filled.DiscFull
@@ -62,8 +64,10 @@ fun maintIcon(name: String): androidx.compose.ui.graphics.vector.ImageVector {
     val n = name.lowercase()
     return when {
         "pneu" in n -> Icons.Filled.TireRepair
-        "travõ" in n || "travo" in n || "calço" in n || "disco" in n -> Icons.Filled.DiscFull
         "óleo" in n || "oleo" in n -> Icons.Filled.OilBarrel
+        "travõ" in n || "travo" in n || "calço" in n || "disco" in n -> Icons.Filled.DiscFull
+        "ar condicionado" in n || "bomba de calor" in n -> Icons.Filled.AcUnit
+        "revis" in n -> Icons.Filled.Build
         "bateria" in n -> Icons.Filled.BatteryChargingFull
         "filtro" in n -> Icons.Filled.Air
         "escova" in n -> Icons.Filled.WaterDrop
@@ -105,15 +109,20 @@ fun MaintScreen(d: AppData) {
         }
         item {
             InfoCard(if (total) "Todos os carros" else cars.firstOrNull { it.id == carId }?.name ?: "Carro", highlight = true) {
-                if (total) cars.forEach { c -> StatRow(c.name, Calc.latestKm(d, c.id)?.let { "$it km" } ?: "—") }
-                else StatRow("Km atuais (último registo)", Calc.latestKm(d, carId)?.let { "$it km" } ?: "—")
+                if (total) cars.forEach { c -> StatRow(c.name, fmtKm(Calc.latestKm(d, c.id))) }
+                else StatRow("Km atuais (último registo)", fmtKm(Calc.latestKm(d, carId)))
                 StatRow("Gasto em manutenção em $year", fmtEur(yearCost), bold = true)
-                Hint("Toca num item para registar que foi feito. O lápis muda o nome e os intervalos.")
+                Hint("Toca num item para registar que foi feito; o lápis muda o nome e os intervalos.")
             }
         }
-        items(dues, key = { it.item.id }) { du ->
-            if (total && cars.size > 1) Hint(cars.firstOrNull { it.id == du.item.carId }?.name ?: "")
-            DueRow(du, onDone = { recordFor = du.item to null }, onEdit = { editItem = du.item })
+        val (soon, later) = dues.partition { it.overdue || it.soon || (it.daysLeft ?: Long.MAX_VALUE) <= 90 || (it.kmLeft ?: Int.MAX_VALUE) <= 3000 }
+        for ((title, group) in listOf("Em breve" to soon, "Mais tarde" to later)) {
+            if (group.isEmpty()) continue
+            item(key = "h-$title") { SectionTitle(title, group.size) }
+            items(group, key = { it.item.id }) { du ->
+                DueRow(du, carName = if (total && cars.size > 1) cars.firstOrNull { it.id == du.item.carId }?.name else null,
+                    onDone = { recordFor = du.item to null }, onEdit = { editItem = du.item })
+            }
         }
         item {
             OutlinedButton(onClick = { newItem = true }) {
@@ -132,7 +141,7 @@ fun MaintScreen(d: AppData) {
                         Text(item?.name ?: "Item apagado", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
                         Text(fmtEur(r.cost))
                     }
-                    val parts = listOfNotNull(fmtDate(r.date), r.km?.let { "$it km" }, r.place.ifBlank { null }, r.note.ifBlank { null })
+                    val parts = listOfNotNull(fmtDate(r.date), r.km?.let { fmtKm(it) }, r.place.ifBlank { null }, r.note.ifBlank { null })
                     Hint(parts.joinToString(" · "))
                 }
             }
@@ -152,51 +161,63 @@ fun intervalText(i: MaintItem): String {
 }
 
 @Composable
-private fun DueRow(du: Calc.Due, onDone: () -> Unit, onEdit: () -> Unit) {
-    val colors = when {
-        du.overdue -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-        du.soon -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
-        else -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+private fun SectionTitle(title: String, count: Int) {
+    Text("$title · $count", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp, start = 4.dp))
+}
+
+/** O que falta, numa frase: "daqui a 7 meses · jul. 2027" ou "faltam 21 412 km" (o que chegar primeiro). */
+fun dueText(du: Calc.Due): String {
+    val byKmFirst = du.kmLeft != null && (du.daysLeft == null || du.kmLeft / 50.0 < du.daysLeft)
+    return when {
+        du.dueDate == null && du.kmLeft == null -> "Sem prazo definido"
+        byKmFirst && du.kmLeft!! <= 0 -> "Passou ${fmtInt(-du.kmLeft)} km"
+        byKmFirst -> "Faltam ${fmtKm(du.kmLeft)}"
+        du.daysLeft!! < 0 -> "Atrasado · era ${fmtMonthYear(du.dueDate!!)}"
+        else -> relDays(du.daysLeft).replaceFirstChar { it.uppercase() } + " · " + fmtMonthYear(du.dueDate!!)
     }
-    // Quanto do intervalo já passou (0 = acabou de ser feito, 1 = está na hora)
+}
+
+@Composable
+private fun DueRow(du: Calc.Due, carName: String?, onDone: () -> Unit, onEdit: () -> Unit) {
+    // Quanto do prazo já passou (0 = acabou de ser feito, 1 = está na hora)
     val usedKm = if (du.kmLeft != null && du.item.everyKm != null) 1f - du.kmLeft.toFloat() / du.item.everyKm else null
     val usedDays = if (du.daysLeft != null && du.spanDays != null && du.spanDays > 0) 1f - du.daysLeft.toFloat() / du.spanDays else null
     val used = listOfNotNull(usedKm, usedDays).maxOrNull()?.coerceIn(0f, 1f)
-    val barColor = when {
+    val accent = when {
         du.overdue -> Palette.Red600
         du.soon -> Palette.Amber600
         else -> MaterialTheme.colorScheme.primary
     }
-    Card(Modifier.fillMaxWidth().clickable(onClick = onDone), colors = colors, shape = MaterialTheme.shapes.large) {
-        Row(Modifier.padding(start = 14.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    val bg = when {
+        du.overdue -> MaterialTheme.colorScheme.errorContainer
+        du.soon -> MaterialTheme.colorScheme.tertiaryContainer
+        else -> MaterialTheme.colorScheme.surfaceContainer
+    }
+    Card(Modifier.fillMaxWidth().clickable(onClick = onDone), colors = CardDefaults.cardColors(containerColor = bg), shape = MaterialTheme.shapes.medium) {
+        Row(Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape).background(barColor.copy(alpha = 0.14f)),
+                Modifier.size(36.dp).clip(androidx.compose.foundation.shape.CircleShape).background(accent.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center,
-            ) { Icon(maintIcon(du.item.name), null, tint = barColor) }
+            ) { Icon(maintIcon(du.item.name), null, tint = accent, modifier = Modifier.size(20.dp)) }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(du.item.name, fontWeight = FontWeight.SemiBold)
+                Text(du.item.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(dueText(du), style = MaterialTheme.typography.bodySmall,
+                    color = if (du.overdue || du.soon) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if (du.overdue || du.soon) FontWeight.SemiBold else FontWeight.Normal)
                 if (used != null) Box(
-                    Modifier.fillMaxWidth().padding(vertical = 3.dp).height(6.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(3.dp))
+                    Modifier.fillMaxWidth().padding(top = 3.dp).height(4.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(2.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                 ) {
-                    Box(Modifier.fillMaxWidth(used.coerceAtLeast(0.02f)).height(6.dp)
-                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(3.dp)).background(barColor))
+                    Box(Modifier.fillMaxWidth(used.coerceAtLeast(0.02f)).height(4.dp)
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(2.dp)).background(accent))
                 }
-                Hint(intervalText(du.item))
-                Text(
-                    du.last?.let { "Feito: ${fmtDate(it.date)}" + (it.km?.let { k -> " · $k km" } ?: "") }
-                        ?: ("Ainda sem registo" + (du.base?.let { " · conta desde ${fmtDate(it.toMillis())}" } ?: "")),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                val next = listOfNotNull(
-                    du.dueDate?.let { "${fmtDate(it.toMillis())} (${du.daysLeft} dias)" },
-                    du.dueKm?.let { "$it km" + (du.kmLeft?.let { l -> " (faltam $l)" } ?: "") },
-                )
-                if (next.isNotEmpty()) Text("Próximo: " + next.joinToString(" ou "), style = MaterialTheme.typography.bodySmall,
-                    fontWeight = if (du.overdue || du.soon) FontWeight.Bold else FontWeight.Normal)
+                val extra = listOfNotNull(carName, du.last?.let { "feito em ${fmtDate(it.date)}" })
+                if (extra.isNotEmpty()) Hint(extra.joinToString(" · "))
             }
-            IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, contentDescription = "Editar") }
+            IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, contentDescription = "Editar", modifier = Modifier.size(20.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }
@@ -214,6 +235,12 @@ private fun RecordDialog(d: AppData, item: MaintItem, rec: MaintRecord?, onClose
         title = { Text(item.name) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (rec == null) {
+                    val du = Calc.due(d, item)
+                    Hint(intervalText(item))
+                    Hint("Próximo: " + dueText(du).replaceFirstChar { it.lowercase() } +
+                        (du.last?.let { " · último em ${fmtDate(it.date)}" } ?: du.base?.let { " · conta desde ${fmtDate(it.toMillis())}" } ?: ""))
+                }
                 DateField("Data", date, { date = it })
                 NumField("Km", km, { km = it.filter { c -> c.isDigit() } }, decimal = false)
                 NumField("Custo (€)", cost, { cost = it })

@@ -13,8 +13,25 @@ private val PT = Locale("pt", "PT")
 fun Long.toDate(): LocalDate = Instant.ofEpochMilli(this).atZone(ZONE).toLocalDate()
 fun LocalDate.toMillis(): Long = atStartOfDay(ZONE).toInstant().toEpochMilli()
 
-fun fmtEur(v: Double?): String = if (v == null) "—" else String.format(PT, "%.2f €", v)
-fun fmtKwh(v: Double?): String = if (v == null) "—" else String.format(PT, "%.1f kWh", v)
+fun fmtEur(v: Double?): String = if (v == null) "—" else String.format(PT, "%,.2f €", v) // 1 005,86 €
+fun fmtKwh(v: Double?): String = if (v == null) "—" else (if (kotlin.math.abs(v) >= 100) fmtInt(Math.round(v).toInt()) else fmtNum(v)) + " kWh"
+fun fmtKm(v: Int?): String = if (v == null) "—" else fmtInt(v) + " km"
+
+/** "daqui a 7 meses", "daqui a 12 dias", "há 3 dias" (atrasado), "hoje". */
+fun relDays(days: Long): String {
+    val a = kotlin.math.abs(days)
+    val txt = when {
+        a == 0L -> return "hoje"
+        a == 1L -> return if (days > 0) "amanhã" else "ontem"
+        a < 45 -> "$a dias"
+        a < 365 * 2 -> "${Math.round(a / 30.44)} meses"
+        else -> { val y = a / 365.25; if (y < 10 && y % 1 >= 0.25) fmtNum(y, 1).replace(",0", "") + " anos" else "${Math.round(y)} anos" }
+    }
+    return if (days > 0) "daqui a $txt" else "há $txt"
+}
+
+/** "jul. 2027" */
+fun fmtMonthYear(d: LocalDate): String = DateTimeFormatter.ofPattern("MMM yyyy", PT).format(d)
 fun fmtEur0(v: Double): String = String.format(PT, "%,.0f €", v).replace(",", " ")
 fun fmtInt(v: Int): String = String.format(PT, "%,d", v).replace(",", " ")
 fun fmtNum(v: Double, dec: Int = 1): String = String.format(PT, "%.${dec}f", v)

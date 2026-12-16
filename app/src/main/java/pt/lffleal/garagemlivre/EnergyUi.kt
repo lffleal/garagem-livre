@@ -26,6 +26,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -211,17 +215,38 @@ private fun PeriodCard(cy: Cycle, list: List<Session>, d: AppData, isOpen: Boole
                     fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Text(fmtEur(cost), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             }
-            val parts = mutableListOf(fmtKwh(kwh))
-            if (sun > 0.05) parts.add("☀ ${fmtNum(sun)} kWh")
-            if (out.isNotEmpty()) parts.add("fora ${fmtNum(out.sumOf { it.kwh })} kWh")
-            Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
-            // Barra: energia do período face ao período com mais energia
-            Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
-                Box(Modifier.fillMaxWidth((kwh / maxKwh).toFloat().coerceIn(0.02f, 1f)).height(8.dp).clip(RoundedCornerShape(4.dp))
-                    .background(MaterialTheme.colorScheme.primary))
+            val outKwh = out.sumOf { it.kwh }
+            val grid = (kwh - sun - outKwh).coerceAtLeast(0.0)
+            Text(fmtKwh(kwh), style = MaterialTheme.typography.bodyLarge)
+            // Barra: energia do período face ao período com mais energia, dividida em rede / sol / fora.
+            val total = (kwh / maxKwh).toFloat().coerceIn(0.02f, 1f)
+            val segs = listOf(grid to MaterialTheme.colorScheme.primary, sun to Palette.Sun, outKwh to Palette.Out).filter { it.first > 0.05 }
+            Row(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
+                Row(Modifier.fillMaxWidth(total).height(10.dp)) {
+                    segs.forEach { (v, c) -> Box(Modifier.weight((v / kwh).toFloat().coerceAtLeast(0.001f)).fillMaxHeight().background(c)) }
+                }
             }
-            Hint("${list.size} carregamento(s) · ${cy.label}  " + if (isOpen) "▲ fechar" else "▼ ver")
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Legend(MaterialTheme.colorScheme.primary, "rede ${fmtKwh(grid)}")
+                if (sun > 0.05) Legend(Palette.Sun, "sol ${fmtKwh(sun)}")
+                if (outKwh > 0.05) Legend(Palette.Out, "fora ${fmtKwh(outKwh)}")
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Hint("${list.size} ${if (list.size == 1) "carregamento" else "carregamentos"} · ${cy.label}")
+                Spacer(Modifier.weight(1f))
+                Icon(if (isOpen) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, contentDescription = if (isOpen) "Fechar" else "Ver",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
+    }
+}
+
+@Composable
+fun Legend(color: androidx.compose.ui.graphics.Color, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(8.dp).clip(androidx.compose.foundation.shape.CircleShape).background(color))
+        Spacer(Modifier.width(4.dp))
+        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -244,7 +269,7 @@ private fun SessionRow(s: Session, d: AppData, showCar: Boolean, onClick: () -> 
             }
             val dur = (s.end - s.start) / 60000
             val parts = mutableListOf(fmtKwh(s.kwh))
-            s.kwhSolar?.takeIf { it > 0.05 }?.let { parts.add("☀ ${fmtNum(it)} kWh") }
+            s.kwhSolar?.takeIf { it > 0.05 }?.let { parts.add("sol ${fmtKwh(it)}") }
             if (s.source == "FORA") parts.add("fora" + (if (s.note.isNotBlank()) " · ${s.note}" else "") + (if (s.photo.isNotBlank()) " · 📷" else ""))
             else if (dur > 0) parts.add("${dur / 60}h${(dur % 60).toString().padStart(2, '0')}")
             if (showCar) {

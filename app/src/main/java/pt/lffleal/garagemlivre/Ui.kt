@@ -21,6 +21,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -137,6 +143,9 @@ object Palette {
     val Teal800 = Color(0xFF085041)
     val Teal900 = Color(0xFF04342C)
     val Amber50 = Color(0xFFFAEEDA)
+    /** Energia do sol e carregamentos fora (barras de Energia). */
+    val Sun = Color(0xFFF2B33D)
+    val Out = Color(0xFF6C8EBF)
     val Amber600 = Color(0xFF854F0B)
     val Amber800 = Color(0xFF633806)
     val Red50 = Color(0xFFFCEBEB)
@@ -199,7 +208,12 @@ fun MainScreen(tab: MutableState<String>) {
     }
     UpdateState.release.value?.let { r -> if (!UpdateState.dismissed.value) UpdateDialog(r) }
     Scaffold(
-        topBar = { TopAppBar(title = { Text(if (current.key == "resumo") "Garagem Livre" else current.title) }) },
+        topBar = {
+            TopAppBar(
+                title = { Text(if (current.key == "resumo") "Garagem Livre" else current.title, fontWeight = FontWeight.SemiBold) },
+                expandedHeight = 56.dp,
+            )
+        },
         bottomBar = {
             NavigationBar {
                 TABS.forEach { t ->
@@ -355,11 +369,20 @@ fun StatRow(label: String, value: String, bold: Boolean = false, color: Color = 
 
 @Composable
 fun Hint(text: String, warn: Boolean = false) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodySmall,
-        color = if (warn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    if (!warn) {
+        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    // Aviso: discreto (âmbar), para chamar a atenção sem parecer um erro.
+    Row(
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.tertiaryContainer)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(Icons.Outlined.Info, null, tint = MaterialTheme.colorScheme.onTertiaryContainer, modifier = Modifier.size(16.dp).padding(top = 1.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onTertiaryContainer)
+    }
 }
 
 @Composable
@@ -379,9 +402,11 @@ fun TextField1(label: String, value: String, onChange: (String) -> Unit, modifie
     OutlinedTextField(value = value, onValueChange = onChange, label = { Text(label) }, singleLine = true, modifier = modifier)
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun <T> ChipChoice(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    // Em várias linhas quando não cabem (nada fica cortado).
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { o ->
             FilterChip(selected = o == selected, onClick = { onSelect(o) }, label = { Text(label(o)) })
         }
