@@ -143,6 +143,14 @@ fun MaintScreen(d: AppData) {
     if (editItem != null || newItem) ItemDialog(carId.ifBlank { cars.firstOrNull()?.id ?: "" }, editItem) { editItem = null; newItem = false }
 }
 
+/** "A cada 2 mil km ou 24 meses (a primeira aos 36)"; inspeção pela regra legal. */
+fun intervalText(i: MaintItem): String {
+    if (i.rule == MaintItem.IPO) return "Inspeção periódica: aos 4 anos, depois de 2 em 2, todos os anos a partir dos 8"
+    val every = listOfNotNull(i.everyKm?.let { "${fmtInt(it)} km" }, i.everyMonths?.let { "$it meses" })
+    if (every.isEmpty()) return "Sem intervalo definido"
+    return "A cada " + every.joinToString(" ou ") + (i.firstMonths?.let { " (a primeira aos $it meses)" } ?: "")
+}
+
 @Composable
 private fun DueRow(du: Calc.Due, onDone: () -> Unit, onEdit: () -> Unit) {
     val colors = when {
@@ -152,7 +160,7 @@ private fun DueRow(du: Calc.Due, onDone: () -> Unit, onEdit: () -> Unit) {
     }
     // Quanto do intervalo já passou (0 = acabou de ser feito, 1 = está na hora)
     val usedKm = if (du.kmLeft != null && du.item.everyKm != null) 1f - du.kmLeft.toFloat() / du.item.everyKm else null
-    val usedDays = if (du.daysLeft != null && du.item.everyMonths != null) 1f - du.daysLeft.toFloat() / (du.item.everyMonths * 30.4f) else null
+    val usedDays = if (du.daysLeft != null && du.spanDays != null && du.spanDays > 0) 1f - du.daysLeft.toFloat() / du.spanDays else null
     val used = listOfNotNull(usedKm, usedDays).maxOrNull()?.coerceIn(0f, 1f)
     val barColor = when {
         du.overdue -> Palette.Red600
@@ -175,10 +183,10 @@ private fun DueRow(du: Calc.Due, onDone: () -> Unit, onEdit: () -> Unit) {
                     Box(Modifier.fillMaxWidth(used.coerceAtLeast(0.02f)).height(6.dp)
                         .clip(androidx.compose.foundation.shape.RoundedCornerShape(3.dp)).background(barColor))
                 }
-                val every = listOfNotNull(du.item.everyKm?.let { "${it / 1000} mil km" }, du.item.everyMonths?.let { "$it meses" })
-                Hint(if (every.isEmpty()) "Sem intervalo definido" else "A cada " + every.joinToString(" ou "))
+                Hint(intervalText(du.item))
                 Text(
-                    du.last?.let { "Feito: ${fmtDate(it.date)}" + (it.km?.let { k -> " · $k km" } ?: "") } ?: "Ainda sem registo",
+                    du.last?.let { "Feito: ${fmtDate(it.date)}" + (it.km?.let { k -> " · $k km" } ?: "") }
+                        ?: ("Ainda sem registo" + (du.base?.let { " · conta desde ${fmtDate(it.toMillis())}" } ?: "")),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 val next = listOfNotNull(
@@ -244,14 +252,21 @@ private fun ItemDialog(carId: String, item: MaintItem?, onClose: () -> Unit) {
     var name by rememberSaveable { mutableStateOf(item?.name ?: "") }
     var everyKm by rememberSaveable { mutableStateOf(item?.everyKm?.toString() ?: "") }
     var everyMonths by rememberSaveable { mutableStateOf(item?.everyMonths?.toString() ?: "") }
+    var firstMonths by rememberSaveable { mutableStateOf(item?.firstMonths?.toString() ?: "") }
+    val ipo = item?.rule == MaintItem.IPO
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text(if (item == null) "Novo item" else "Editar item") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextField1("Nome", name, { name = it })
-                NumField("A cada quantos km (vazio = não conta)", everyKm, { everyKm = it.filter { c -> c.isDigit() } }, decimal = false)
-                NumField("A cada quantos meses (vazio = não conta)", everyMonths, { everyMonths = it.filter { c -> c.isDigit() } }, decimal = false)
+                if (ipo) Hint(intervalText(item!!) + ". As datas contam da matrícula do carro (Definições → Carros).")
+                else {
+                    NumField("A cada quantos km (vazio = não conta)", everyKm, { everyKm = it.filter { c -> c.isDigit() } }, decimal = false)
+                    NumField("A cada quantos meses (vazio = não conta)", everyMonths, { everyMonths = it.filter { c -> c.isDigit() } }, decimal = false)
+                    NumField("A primeira vez aos quantos meses (vazio = igual)", firstMonths, { firstMonths = it.filter { c -> c.isDigit() } }, decimal = false)
+                    Hint("Sem registos, o prazo conta desde o dia em que o carro chegou.")
+                }
             }
         },
         confirmButton = {
@@ -260,8 +275,9 @@ private fun ItemDialog(carId: String, item: MaintItem?, onClose: () -> Unit) {
                     Toast.makeText(ctx, "Dá um nome ao item.", Toast.LENGTH_LONG).show()
                     return@save
                 }
-                val it2 = MaintItem(item?.id ?: newId(), item?.carId ?: carId, name.trim(),
-                    everyKm.toIntOrNull()?.takeIf { it > 0 }, everyMonths.toIntOrNull()?.takeIf { it > 0 })
+                val it2 = if (ipo) item!!.copy(name = name.trim()) else MaintItem(item?.id ?: newId(), item?.carId ?: carId, name.trim(),
+                    everyKm.toIntOrNull()?.takeIf { it > 0 }, everyMonths.toIntOrNull()?.takeIf { it > 0 },
+                    firstMonths.toIntOrNull()?.takeIf { it > 0 })
                 Store.update { a -> a.copy(maintItems = a.maintItems.filter { it.id != it2.id } + it2) }
                 onClose()
             }) { Text("Guardar") }

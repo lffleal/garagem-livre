@@ -425,10 +425,21 @@ object Calc {
 
     // ---------- manutenção ----------
 
-    data class Due(val item: MaintItem, val last: MaintRecord?, val dueKm: Int?, val dueDate: LocalDate?, val kmLeft: Int?, val daysLeft: Long?) {
+    /**
+     * Estado de um item. [base] = de onde se conta (último registo ou, sem registos, chegada do carro);
+     * [spanDays] = duração do prazo atual (para a barra).
+     */
+    data class Due(
+        val item: MaintItem, val last: MaintRecord?, val dueKm: Int?, val dueDate: LocalDate?, val kmLeft: Int?, val daysLeft: Long?,
+        val base: LocalDate? = null, val spanDays: Long? = null,
+    ) {
         val overdue get() = (kmLeft != null && kmLeft <= 0) || (daysLeft != null && daysLeft <= 0)
         val soon get() = !overdue && ((kmLeft != null && kmLeft <= 1500) || (daysLeft != null && daysLeft <= 30))
     }
+
+    /** Prazos legais da inspeção periódica de um ligeiro de passageiros: 4, 6 e 8 anos, e depois todos os anos. */
+    fun inspectionDates(registered: LocalDate): Sequence<LocalDate> =
+        sequenceOf(4L, 6L).map { registered.plusYears(it) } + generateSequence(8L) { it + 1 }.map { registered.plusYears(it) }
 
     fun latestKm(d: AppData, carId: String): Int? =
         index(d).latestKm.getOrPut(carId) { Opt(latestKmRaw(d, carId)) }.v
@@ -439,13 +450,32 @@ object Calc {
         return listOfNotNull(a, b).maxOrNull()
     }
 
-    fun due(d: AppData, item: MaintItem): Due {
+    fun due(d: AppData, item: MaintItem, today: LocalDate = LocalDate.now(ZONE)): Due {
         val last = d.maintRecords.filter { it.itemId == item.id }.maxByOrNull { it.date }
+        val car = d.cars.firstOrNull { it.id == item.carId }
+        val delivered = car?.since?.takeIf { it > 0 }?.toDate()
         val curKm = latestKm(d, item.carId)
-        val dueKm = if (item.everyKm != null && last?.km != null) last.km + item.everyKm else null
-        val dueDate = if (item.everyMonths != null && last != null) last.date.toDate().plusMonths(item.everyMonths.toLong()) else null
+        val base = last?.date?.toDate() ?: delivered
+        var dueKm: Int? = null
+        val dueDate: LocalDate?
+        val from: LocalDate?
+        if (item.rule == MaintItem.IPO) {
+            // Inspeção: datas fixas contadas da matrícula; a seguinte é a primeira depois da última feita.
+            val reg = (car?.registered?.takeIf { it > 0 } ?: car?.since?.takeIf { it > 0 })?.toDate()
+            // Sem registo: a primeira data depois de o carro chegar (num carro usado, as anteriores já passaram).
+            val after = last?.date?.toDate()?.plusMonths(6) ?: delivered ?: reg
+            dueDate = if (reg == null || after == null) null else inspectionDates(reg).first { it.isAfter(after) }
+            from = if (reg == null || dueDate == null) null else inspectionDates(reg).takeWhile { it.isBefore(dueDate) }.lastOrNull() ?: reg
+        } else {
+            val months = if (last == null && item.firstMonths != null) item.firstMonths else item.everyMonths
+            dueDate = if (months != null && base != null) base.plusMonths(months.toLong()) else null
+            from = base
+            val baseKm = if (last != null) last.km else index(d).readings[item.carId]?.firstOrNull()?.second
+            if (item.everyKm != null && baseKm != null) dueKm = baseKm + item.everyKm
+        }
         val kmLeft = if (dueKm != null && curKm != null) dueKm - curKm else null
-        val daysLeft = dueDate?.let { java.time.temporal.ChronoUnit.DAYS.between(LocalDate.now(ZONE), it) }
-        return Due(item, last, dueKm, dueDate, kmLeft, daysLeft)
+        val daysLeft = dueDate?.let { java.time.temporal.ChronoUnit.DAYS.between(today, it) }
+        val span = if (from != null && dueDate != null) java.time.temporal.ChronoUnit.DAYS.between(from, dueDate) else null
+        return Due(item, last, dueKm, dueDate, kmLeft, daysLeft, from, span)
     }
 }

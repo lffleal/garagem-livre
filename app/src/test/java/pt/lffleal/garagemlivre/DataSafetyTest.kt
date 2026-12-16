@@ -36,9 +36,9 @@ class DataSafetyTest {
         val sessions = (1..n).map { i ->
             Session("v2c-$i", "c1", LocalDate.of(2026, 9, i).toMillis(), LocalDate.of(2026, 9, i).toMillis() + 3_600_000, 10.0 + i)
         }
-        // tripsSeeded/askMigrated = true para o arranque não mexer nos dados de teste.
+        // dataVersion/askMigrated para o arranque não mexer nos dados de teste.
         return AppData(
-            settings = Settings(apiKey = "token", setupDone = true, tripsSeeded = true, askMigrated = true),
+            settings = Settings(apiKey = "token", setupDone = true, dataVersion = Migrations.CURRENT, askMigrated = true),
             cars = listOf(car), sessions = sessions,
             km = listOf(KmReading("k1", "c1", "", LocalDate.of(2026, 9, 1).toMillis(), 1000)),
         )
@@ -70,6 +70,28 @@ class DataSafetyTest {
         start()
         assertEquals(3, Store.current.sessions.size)
         assertNull(Store.notice.value)
+    }
+
+    @Test
+    fun oldDataIsUpdatedOnceAndSaved() {
+        // Dados da 1.12: viagem longa e itens de origem antigos.
+        val old = sample().let {
+            it.copy(
+                settings = it.settings.copy(dataVersion = 0),
+                km = it.km + KmReading("k2", "c1", "", LocalDate.of(2026, 10, 20).toMillis(), 4000),
+                trips = listOf(Trip("t", "c1", "Algarve", LocalDate.of(2026, 9, 8).toMillis(), LocalDate.of(2026, 9, 15).toMillis(), 1300)),
+                maintItems = listOf(MaintItem("i", "c1", "Inspeção", null, 24)),
+            )
+        }
+        main.writeText(Json.encode(old))
+        start()
+        assertTrue(Store.current.trips.isEmpty())
+        assertEquals(3, Store.current.km.size)
+        assertEquals(MaintItem.IPO, Store.current.maintItems.first { it.id == "i" }.rule)
+        // Ficou gravado: ao reabrir já não há nada a mudar.
+        val saved = Json.decode(main.readText())
+        assertEquals(Migrations.CURRENT, saved.settings.dataVersion)
+        assertTrue(saved.trips.isEmpty())
     }
 
     @Test

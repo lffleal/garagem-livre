@@ -50,6 +50,7 @@ class CarFields(car: Car?, defaults: Boolean) {
             else -> ""
         }
     )
+    var registered by mutableStateOf(if (car != null && car.registered > 0) fmtDate(car.registered) else "")
     var kmSince by mutableStateOf(if (car == null && defaults) "0" else "")
     var kmNow by mutableStateOf("")
     // Primeiro carro: o ID.4 substituiu o Passat. Carro seguinte: vem substituir o Peugeot 207 da Sílvia.
@@ -68,11 +69,13 @@ class CarFields(car: Car?, defaults: Boolean) {
     fun save(existing: Car?): String? {
         if (name.isBlank()) return "Escreve o nome do carro."
         val sinceDay: LocalDate? = if (since.isBlank()) null else parseDate(since) ?: return "Data de chegada inválida (dd/mm/aaaa)."
+        val regDay: LocalDate? = if (registered.isBlank()) null else parseDate(registered) ?: return "Data da matrícula inválida (dd/mm/aaaa)."
         val rc = parseNum(refCons) ?: 0.0
         if (type == CarType.ELETRICO && rc <= 0) return "Escreve o consumo do carro de referência (L/100 km)."
         val c = Car(
             id = existing?.id ?: newId(), name = name.trim(), type = type, refName = refName.trim(),
             refConsumption = rc, active = active, since = sinceDay?.toMillis() ?: 0,
+            registered = regDay?.toMillis()?.takeIf { it != sinceDay?.toMillis() } ?: 0,
         )
         val readings = ArrayList<KmReading>()
         if (existing == null) {
@@ -96,6 +99,7 @@ fun CarFieldsUi(f: CarFields, isNew: Boolean) {
     TextField1("Nome do carro (ex.: VW ID.3 ou VW ID. Cross)", f.name, { f.name = it })
     ChipChoice(CarType.entries.toList(), f.type, { it.label }) { f.type = it }
     DateField("Dia em que o recebeste", f.since, { f.since = it })
+    DateField("Data da matrícula (só se não veio novo)", f.registered, { f.registered = it })
     if (isNew) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             NumField("Km nesse dia", f.kmSince, { f.kmSince = it.filter { c -> c.isDigit() } }, decimal = false, modifier = Modifier.weight(1f))
