@@ -236,11 +236,11 @@ fun SummaryScreen(d: AppData, onNav: (String) -> Unit) {
             .minByOrNull { du -> minOf(du.kmLeft?.let { it / 50.0 } ?: Double.MAX_VALUE, du.daysLeft?.toDouble() ?: Double.MAX_VALUE) }
         if (next != null) item {
             val warn = next.overdue || next.soon
-            val fg = when { next.overdue -> Palette.Red600; next.soon -> Palette.Amber800; else -> MaterialTheme.colorScheme.onSurface }
+            val fg = when { next.overdue -> MaterialTheme.colorScheme.onErrorContainer; next.soon -> MaterialTheme.colorScheme.onTertiaryContainer; else -> MaterialTheme.colorScheme.onSurface }
             val icon = when { next.overdue -> Palette.Red600; next.soon -> Palette.Amber600; else -> MaterialTheme.colorScheme.primary }
             Row(
                 Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
-                    .background(when { next.overdue -> Palette.Red50; warn -> Palette.Amber50; else -> MaterialTheme.colorScheme.surfaceContainer })
+                    .background(when { next.overdue -> MaterialTheme.colorScheme.errorContainer; warn -> MaterialTheme.colorScheme.tertiaryContainer; else -> MaterialTheme.colorScheme.surfaceContainer })
                     .clickable { onNav("manutencao") }.padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
