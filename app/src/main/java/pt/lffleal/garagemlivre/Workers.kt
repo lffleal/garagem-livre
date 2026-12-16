@@ -75,7 +75,7 @@ class DailyWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
         // 2) O preço de cada dia fica registado (Dgeg.refresh): cada mês usa a sua própria média.
         val sd = Store.current.settings.cycleStartDay
 
-        // 3) Lembrete dos km: do dia de fecho (20) até 6 dias depois, enquanto não houver leitura.
+        // 3) Lembrete dos km: do dia de fecho até 6 dias depois, enquanto não houver leitura.
         val d = Store.current
         val cars = d.cars.filter { it.active }
         val endingCycle = Reminders.cycleToClose(today, sd)
@@ -128,10 +128,10 @@ class DailyWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
 }
 
 object Reminders {
-    /** Ciclo a fechar entre o dia de fecho e 6 dias depois (ex.: 20 a 26). */
+    /** Ciclo a fechar entre o dia de fecho e 6 dias depois (ex.: com início a 21, de 20 a 26). */
     fun cycleToClose(today: LocalDate, startDay: Int): Cycle? {
         val cur = Cycles.of(today, startDay)
-        // No dia de fecho (20) o ciclo atual é o que acaba hoje.
+        // No dia de fecho (o último do ciclo) o ciclo atual é o que acaba hoje.
         if (today == cur.end) return cur
         val prev = cur.prev(startDay)
         val daysAfter = java.time.temporal.ChronoUnit.DAYS.between(prev.end, today)

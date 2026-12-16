@@ -83,7 +83,6 @@ data class Settings(
     val dieselMsg: String = "",
     val lastSync: Long = 0,
     val lastSyncMsg: String = "",
-    val lastRaw: String = "",
     val historyFrom: Long = 0,
     val historyFmt: String = "",
     val historyMsg: String = "",
@@ -149,7 +148,7 @@ object Json {
             .putOpt2("dieselSimplesBp", s.dieselSimplesBp).putOpt2("dieselEspecialBp", s.dieselEspecialBp)
             .put("bpEspecialShare", s.bpEspecialShare)
             .put("dieselDate", s.dieselDate).put("dieselMsg", s.dieselMsg)
-            .put("lastSync", s.lastSync).put("lastSyncMsg", s.lastSyncMsg).put("lastRaw", s.lastRaw)
+            .put("lastSync", s.lastSync).put("lastSyncMsg", s.lastSyncMsg)
             .put("historyFrom", s.historyFrom).put("historyFmt", s.historyFmt).put("historyMsg", s.historyMsg)
             .put("cycleStartDay", s.cycleStartDay)
             .put("notifiedKm", s.notifiedKm).put("notifiedFora", s.notifiedFora).put("notifiedMaint", s.notifiedMaint).put("notifiedUpdate", s.notifiedUpdate).put("setupDone", s.setupDone).put("tripsSeeded", s.tripsSeeded).put("askCarAlways", s.askCarAlways).put("askMigrated", s.askMigrated))
@@ -228,7 +227,7 @@ object Json {
             dieselSimplesBp = so.optDoubleOrNull("dieselSimplesBp"), dieselEspecialBp = so.optDoubleOrNull("dieselEspecialBp"),
             bpEspecialShare = so.optDouble("bpEspecialShare", 0.5),
             dieselDate = so.optLong("dieselDate"), dieselMsg = so.optString("dieselMsg"),
-            lastSync = so.optLong("lastSync"), lastSyncMsg = so.optString("lastSyncMsg"), lastRaw = so.optString("lastRaw"),
+            lastSync = so.optLong("lastSync"), lastSyncMsg = so.optString("lastSyncMsg"),
             historyFrom = so.optLong("historyFrom"), historyFmt = so.optString("historyFmt"), historyMsg = so.optString("historyMsg"),
             cycleStartDay = so.optInt("cycleStartDay", 21),
             notifiedKm = so.optString("notifiedKm"), notifiedFora = so.optString("notifiedFora"),
