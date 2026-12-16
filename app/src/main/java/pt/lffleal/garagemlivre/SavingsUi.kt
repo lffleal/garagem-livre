@@ -113,15 +113,7 @@ private fun CycleCard(d: AppData, cy: Cycle, m: Calc.Agg, onKm: () -> Unit) {
                     Text(cy.title + if (isCurrent) " (em curso)" else "", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Hint(cy.label)
                 }
-                m.saving?.let { v ->
-                    Box(
-                        Modifier.clip(RoundedCornerShape(50)).background(if (v >= 0) Palette.Teal50 else Palette.Red50)
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                    ) {
-                        Text((if (v >= 0) "+" else "") + fmtEur0(v), color = if (v >= 0) Palette.Teal800 else Palette.Red600,
-                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    }
-                }
+                m.saving?.let { v -> SavingBadge(v) }
             }
             // Gasóleo vs elétrico
             val diesel = m.combustion
@@ -170,6 +162,22 @@ private fun CompareBar(label: String, v: Double, max: Double, color: Color) {
         }
         Text(fmtEur(v), Modifier.width(84.dp), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
             textAlign = androidx.compose.ui.text.style.TextAlign.End)
+    }
+}
+
+/** "Poupaste 103 €" (verde) ou "Custou mais 12 €" (vermelho): sem sinais, que confundiam. Cores do tema (claro e escuro). */
+@Composable
+fun SavingBadge(v: Double) {
+    val good = v >= 0
+    val cs = MaterialTheme.colorScheme
+    Column(
+        Modifier.clip(MaterialTheme.shapes.medium).background(if (good) cs.primaryContainer else cs.errorContainer)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.End,
+    ) {
+        val fg = if (good) cs.onPrimaryContainer else cs.onErrorContainer
+        Text(if (good) "Poupaste" else "Custou mais", color = fg, style = MaterialTheme.typography.labelSmall)
+        Text(fmtEur0(kotlin.math.abs(v)), color = fg, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
     }
 }
 
