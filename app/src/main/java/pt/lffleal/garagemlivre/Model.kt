@@ -18,6 +18,8 @@ data class Car(
     val active: Boolean = true,
     /** Dia em que o carro chegou (início do histórico). 0 = desconhecido. */
     val since: Long = 0,
+    /** Data da matrícula (para as inspeções). 0 = igual a [since] (carro novo). */
+    val registered: Long = 0,
 )
 
 /** Carregamento. source = "CASA" (vindo da V2C) ou "FORA" (registado à mão). */
@@ -51,7 +53,22 @@ data class KmReading(val id: String, val carId: String, val cycleKey: String, va
  */
 data class Trip(val id: String, val carId: String, val name: String, val from: Long, val to: Long, val km: Int)
 
-data class MaintItem(val id: String, val carId: String, val name: String, val everyKm: Int?, val everyMonths: Int?)
+/**
+ * Item de manutenção. Sem registos, o prazo conta desde a chegada do carro.
+ * [firstMonths] = prazo da primeira vez, se for diferente (ex.: óleo dos travões aos 3 anos e depois de 2 em 2).
+ * [rule] = "IPO": inspeção periódica pela regra portuguesa (4 anos, depois de 2 em 2 até aos 8, depois todos os anos).
+ */
+data class MaintItem(
+    val id: String,
+    val carId: String,
+    val name: String,
+    val everyKm: Int?,
+    val everyMonths: Int?,
+    val firstMonths: Int? = null,
+    val rule: String = "",
+) {
+    companion object { const val IPO = "IPO" }
+}
 
 data class MaintRecord(
     val id: String,
@@ -93,8 +110,8 @@ data class Settings(
     val notifiedUpdate: String = "",
     /** A configuração inicial (carro, carregador, preço) já foi feita. */
     val setupDone: Boolean = false,
-    /** As viagens de agosto de 2026 já foram postas uma vez (o utilizador pode alterá-las ou apagá-las). */
-    val tripsSeeded: Boolean = false,
+    /** Até que alteração automática dos dados já se fez (ver Migrations). */
+    val dataVersion: Int = 0,
     /** Perguntar o carro depois de cada carregamento em casa, mesmo com um só carro elétrico. */
     val askCarAlways: Boolean = true,
     /** Os carregamentos dos últimos dias já foram postos "por escolher" uma vez (1.9.3). */
@@ -151,11 +168,11 @@ object Json {
             .put("lastSync", s.lastSync).put("lastSyncMsg", s.lastSyncMsg)
             .put("historyFrom", s.historyFrom).put("historyFmt", s.historyFmt).put("historyMsg", s.historyMsg)
             .put("cycleStartDay", s.cycleStartDay)
-            .put("notifiedKm", s.notifiedKm).put("notifiedFora", s.notifiedFora).put("notifiedMaint", s.notifiedMaint).put("notifiedUpdate", s.notifiedUpdate).put("setupDone", s.setupDone).put("tripsSeeded", s.tripsSeeded).put("askCarAlways", s.askCarAlways).put("askMigrated", s.askMigrated))
+            .put("notifiedKm", s.notifiedKm).put("notifiedFora", s.notifiedFora).put("notifiedMaint", s.notifiedMaint).put("notifiedUpdate", s.notifiedUpdate).put("setupDone", s.setupDone).put("dataVersion", s.dataVersion).put("askCarAlways", s.askCarAlways).put("askMigrated", s.askMigrated))
         o.put("cars", JSONArray(d.cars.map {
             JSONObject().put("id", it.id).put("name", it.name).put("type", it.type.name)
                 .put("refName", it.refName).put("refConsumption", it.refConsumption).put("active", it.active)
-                .put("since", it.since)
+                .put("since", it.since).put("registered", it.registered)
         }))
         o.put("sessions", JSONArray(d.sessions.map {
             JSONObject().put("id", it.id).put("carId", it.carId).put("start", it.start).put("end", it.end)
@@ -172,6 +189,7 @@ object Json {
         o.put("maintItems", JSONArray(d.maintItems.map {
             JSONObject().put("id", it.id).put("carId", it.carId).put("name", it.name)
                 .putOpt2("everyKm", it.everyKm).putOpt2("everyMonths", it.everyMonths)
+                .putOpt2("firstMonths", it.firstMonths).put("rule", it.rule)
         }))
         o.put("maintRecords", JSONArray(d.maintRecords.map {
             JSONObject().put("id", it.id).put("carId", it.carId).put("itemId", it.itemId).put("date", it.date)
@@ -233,13 +251,14 @@ object Json {
             notifiedKm = so.optString("notifiedKm"), notifiedFora = so.optString("notifiedFora"),
             notifiedMaint = so.optString("notifiedMaint"), notifiedUpdate = so.optString("notifiedUpdate"),
             setupDone = so.optBoolean("setupDone", false),
-            tripsSeeded = so.optBoolean("tripsSeeded", false),
+            dataVersion = so.optInt("dataVersion", 0),
             askCarAlways = so.optBoolean("askCarAlways", true),
             askMigrated = so.optBoolean("askMigrated", false),
         )
         val cars = o.optJSONArray("cars").mapObj {
             Car(it.getString("id"), it.optString("name"), runCatching { CarType.valueOf(it.optString("type")) }.getOrDefault(CarType.ELETRICO),
-                it.optString("refName"), it.optDouble("refConsumption", 0.0), it.optBoolean("active", true), it.optLong("since", 0))
+                it.optString("refName"), it.optDouble("refConsumption", 0.0), it.optBoolean("active", true), it.optLong("since", 0),
+                it.optLong("registered", 0))
         }
         val sessions = o.optJSONArray("sessions").mapObj {
             Session(it.getString("id"), it.optString("carId"), it.optLong("start"), it.optLong("end"), it.optDouble("kwh", 0.0),
@@ -253,7 +272,8 @@ object Json {
             Trip(it.getString("id"), it.optString("carId"), it.optString("name"), it.optLong("from"), it.optLong("to"), it.optInt("km"))
         }
         val items = o.optJSONArray("maintItems").mapObj {
-            MaintItem(it.getString("id"), it.optString("carId"), it.optString("name"), it.optIntOrNull("everyKm"), it.optIntOrNull("everyMonths"))
+            MaintItem(it.getString("id"), it.optString("carId"), it.optString("name"), it.optIntOrNull("everyKm"), it.optIntOrNull("everyMonths"),
+                it.optIntOrNull("firstMonths"), it.optString("rule"))
         }
         val recs = o.optJSONArray("maintRecords").mapObj {
             MaintRecord(it.getString("id"), it.optString("carId"), it.optString("itemId"), it.optLong("date"),

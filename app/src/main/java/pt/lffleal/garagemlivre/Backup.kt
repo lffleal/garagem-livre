@@ -198,7 +198,7 @@ object Backup {
         val last = (d.sessions.map { it.start } + d.km.map { it.date }).maxOrNull()
         val period = if (first != null && last != null) " De ${fmtDate(first)} a ${fmtDate(last)}." else ""
         return "${d.cars.size} carro(s), ${d.sessions.size} carregamento(s), ${d.km.size} leitura(s) de km, " +
-            "${d.trips.size} viagem(ns), ${d.maintRecords.size} registo(s) de manutenção.$period"
+            "${d.maintRecords.size} registo(s) de manutenção.$period"
     }
 
     /** Substitui os dados atuais pelos importados (com cópia dos atuais antes) e junta os prints que faltem. */

@@ -42,11 +42,11 @@ object Store {
             Backup.init(ctx.filesDir)
             val loaded = load(f)
             // Instalações anteriores à configuração inicial já tinham carro: não voltam a perguntar.
-            _data.value = loaded?.let { if (!it.settings.setupDone && it.cars.isNotEmpty()) it.copy(settings = it.settings.copy(setupDone = true)) else it }
+            val start = loaded?.let { if (!it.settings.setupDone && it.cars.isNotEmpty()) it.copy(settings = it.settings.copy(setupDone = true)) else it }
                 ?: Defaults.firstRun()
-            // Primeira vez, ou dados recuperados de uma cópia: grava já o ficheiro principal.
-            if (loaded == null || !f.exists()) save()
-            seedTrips()
+            _data.value = Migrations.apply(start)
+            // Primeira vez, dados recuperados de uma cópia ou acabados de atualizar: grava já o ficheiro principal.
+            if (loaded == null || !f.exists() || _data.value !== start) save()
             askRecent(ctx.applicationContext)
         }
     }
@@ -65,22 +65,6 @@ object Store {
         val cars = d.cars.filter { it.active && it.type == CarType.ELETRICO }
         if (cars.isNotEmpty()) _data.value.sessions.filter { it.id in ids }.sortedBy { it.start }.takeLast(3)
             .forEach { runCatching { Notif.askCar(ctx, it, cars) } }
-    }
-
-    /**
-     * Viagens de agosto de 2026 indicadas pelo utilizador (uma vez só): Aguiar da Beira (1/8, ida e volta)
-     * e Algarve (8 a 15/8). Km aproximados por estrada desde Penafiel; veem-se e corrigem-se em Poupança → Viagens longas.
-     */
-    private fun seedTrips() {
-        val d = _data.value
-        if (d.settings.tripsSeeded) return
-        val car = d.cars.firstOrNull { it.type == CarType.ELETRICO && it.since in 1..java.time.LocalDate.of(2026, 8, 1).toMillis() }
-        val trips = if (car == null) d.trips else d.trips + listOf(
-            Trip(newId(), car.id, "Aguiar da Beira (ida e volta)", java.time.LocalDate.of(2026, 8, 1).toMillis(), java.time.LocalDate.of(2026, 8, 1).toMillis(), 300),
-            Trip(newId(), car.id, "Algarve", java.time.LocalDate.of(2026, 8, 8).toMillis(), java.time.LocalDate.of(2026, 8, 15).toMillis(), 1300),
-        )
-        _data.value = d.copy(trips = trips, settings = d.settings.copy(tripsSeeded = true))
-        save()
     }
 
     /**
@@ -180,7 +164,7 @@ object Store {
         flush()
         runCatching { Backup.snapshot(Json.encode(_data.value), why) }
         blocked = false
-        update { d }
+        update { Migrations.apply(d) }
         flush()
     }
 }
@@ -189,27 +173,45 @@ object Defaults {
     /** Arranque: sem carros. O ecrã de configuração inicial pergunta qual é o carro. */
     fun firstRun(): AppData = AppData(settings = Settings(priceKwh = 0.1759)) // fatura EDP nov 2026: 0,1671 − 15% + IEC, IVA 23%
 
-    /** Itens de manutenção de origem. Os intervalos são pontos de partida e editam-se na app. */
+    /**
+     * Itens de manutenção de origem. Os intervalos são pontos de partida e editam-se na app.
+     * Elétricos: os travões quase não gastam (o motor trava a recuperar energia), o risco é a ferrugem por
+     * pouco uso, por isso verificam-se por tempo; os pneus gastam mais (peso e binário). Sem rotação de pneus,
+     * porque muitos têm medidas diferentes à frente e atrás (acrescenta-se à mão se fizer sentido).
+     */
     fun itemsFor(carId: String, type: CarType): List<MaintItem> {
-        val common = listOf(
-            "Revisão" to (30000 to 24),
-            "Óleo dos travões" to (null to 24),
-            "Calços e discos" to (60000 to null),
-            "Pneus (troca)" to (40000 to null),
-            "Rotação de pneus" to (10000 to null),
-            "Filtro do habitáculo" to (null to 24),
-            "Bateria 12 V" to (null to 60),
-            "Escovas" to (null to 12),
-            "Inspeção" to (null to 24),
-            "Seguro" to (null to 12),
+        fun m(n: String, km: Int?, months: Int?, first: Int? = null) = MaintItem(newId(), carId, n, km, months, first)
+        val inspection = MaintItem(newId(), carId, "Inspeção", null, null, rule = MaintItem.IPO)
+        if (type == CarType.ELETRICO) return listOf(
+            m("Revisão", 30000, 24),
+            m("Óleo dos travões", null, 24, first = 36),
+            m("Travões (verificar e limpar)", null, 12),
+            m("Pneus (troca)", 30000, null),
+            m("Filtro do habitáculo", null, 24),
+            m("Bateria 12 V (testar)", null, 24),
+            m("Escovas", null, 12),
+            airCon(carId),
+            inspection,
+            m("Seguro", null, 12),
         )
-        val combustion = if (type == CarType.ELETRICO) emptyList() else listOf(
-            "Óleo e filtro" to (15000 to 12),
-            "Filtro de ar" to (30000 to 24),
-            "Filtro de gasóleo" to (60000 to 48),
-            "Correia de distribuição" to (120000 to 60),
-            "IUC" to (null to 12),
+        return listOf(
+            m("Revisão", 30000, 24),
+            m("Óleo dos travões", null, 24),
+            m("Calços e discos", 60000, null),
+            m("Pneus (troca)", 40000, null),
+            m("Rotação de pneus", 10000, null),
+            m("Filtro do habitáculo", null, 24),
+            m("Bateria 12 V", null, 60),
+            m("Escovas", null, 12),
+            inspection,
+            m("Seguro", null, 12),
+            m("Óleo e filtro", 15000, 12),
+            m("Filtro de ar", 30000, 24),
+            m("Filtro de gasóleo", 60000, 48),
+            m("Correia de distribuição", 120000, 60),
+            m("IUC", null, 12),
         )
-        return (common + combustion).map { (n, iv) -> MaintItem(newId(), carId, n, iv.first, iv.second) }
     }
+
+    fun airCon(carId: String) = MaintItem(newId(), carId, "Ar condicionado / bomba de calor", null, 24)
 }
