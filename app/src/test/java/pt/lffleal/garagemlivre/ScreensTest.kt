@@ -4,6 +4,10 @@ import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -58,6 +62,23 @@ class ScreensTest {
         compose.onNodeWithText("Apagar").performClick()
         compose.waitForIdle()
         assertEquals(0, Store.current.trips.size)
+    }
+
+    @Test
+    fun aFormKeepsWhatWasTypedWhenAndroidRebuildsTheScreen() {
+        val restore = StateRestorationTester(compose)
+        restore.setContent { GaragemTheme { SavingsScreen(Store.data.collectAsState().value) } }
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Nova viagem"))
+        compose.onNodeWithText("Nova viagem").performClick()
+        compose.onNode(hasSetTextAction() and hasText("Nome (ex.: Algarve)")).performTextInput("Gerês")
+        compose.onNode(hasSetTextAction() and hasText("Km da viagem (aproximados)")).performTextInput("240")
+
+        // O Android destrói e volta a criar o ecrã (por exemplo, depois de a app ficar em segundo plano).
+        restore.emulateSavedInstanceStateRestore()
+
+        assertEquals(2, compose.onAllNodesWithText("Nova viagem").fetchSemanticsNodes().size) // botão + diálogo ainda aberto
+        compose.onNodeWithText("Gerês").assertIsDisplayed()
+        compose.onNodeWithText("240").assertIsDisplayed()
     }
 
     @Test

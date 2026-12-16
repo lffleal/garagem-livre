@@ -48,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,14 +79,14 @@ fun maintIcon(name: String): androidx.compose.ui.graphics.vector.ImageVector {
 fun MaintScreen(d: AppData) {
     val cars = d.cars.filter { it.active }.ifEmpty { d.cars }
     val tabs = CarFilter.show(d)
-    var carId by remember { mutableStateOf(cars.firstOrNull()?.id ?: "") }
+    var carId by rememberSaveable { mutableStateOf(cars.firstOrNull()?.id ?: "") }
     if (tabs) carId = CarFilter.selected.value // "" = Total
     else if (cars.none { it.id == carId }) carId = cars.firstOrNull()?.id ?: ""
     val ids = if (carId.isBlank()) cars.map { it.id }.toSet() else setOf(carId)
     val total = carId.isBlank()
     var recordFor by remember { mutableStateOf<Pair<MaintItem, MaintRecord?>?>(null) }
     var editItem by remember { mutableStateOf<MaintItem?>(null) }
-    var newItem by remember { mutableStateOf(false) }
+    var newItem by rememberSaveable { mutableStateOf(false) }
 
     val items = d.maintItems.filter { it.carId in ids }
     val dues = items.map { Calc.due(d, it) }
@@ -195,11 +196,11 @@ private fun DueRow(du: Calc.Due, onDone: () -> Unit, onEdit: () -> Unit) {
 @Composable
 private fun RecordDialog(d: AppData, item: MaintItem, rec: MaintRecord?, onClose: () -> Unit) {
     val ctx = LocalContext.current
-    var date by remember { mutableStateOf(fmtDate(rec?.date ?: System.currentTimeMillis())) }
-    var km by remember { mutableStateOf(rec?.km?.toString() ?: Calc.latestKm(d, item.carId)?.toString() ?: "") }
-    var cost by remember { mutableStateOf((rec?.cost).str(2)) }
-    var place by remember { mutableStateOf(rec?.place ?: "") }
-    var note by remember { mutableStateOf(rec?.note ?: "") }
+    var date by rememberSaveable { mutableStateOf(fmtDate(rec?.date ?: System.currentTimeMillis())) }
+    var km by rememberSaveable { mutableStateOf(rec?.km?.toString() ?: Calc.latestKm(d, item.carId)?.toString() ?: "") }
+    var cost by rememberSaveable { mutableStateOf((rec?.cost).str(2)) }
+    var place by rememberSaveable { mutableStateOf(rec?.place ?: "") }
+    var note by rememberSaveable { mutableStateOf(rec?.note ?: "") }
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text(item.name) },
@@ -240,9 +241,9 @@ private fun RecordDialog(d: AppData, item: MaintItem, rec: MaintRecord?, onClose
 @Composable
 private fun ItemDialog(carId: String, item: MaintItem?, onClose: () -> Unit) {
     val ctx = LocalContext.current
-    var name by remember { mutableStateOf(item?.name ?: "") }
-    var everyKm by remember { mutableStateOf(item?.everyKm?.toString() ?: "") }
-    var everyMonths by remember { mutableStateOf(item?.everyMonths?.toString() ?: "") }
+    var name by rememberSaveable { mutableStateOf(item?.name ?: "") }
+    var everyKm by rememberSaveable { mutableStateOf(item?.everyKm?.toString() ?: "") }
+    var everyMonths by rememberSaveable { mutableStateOf(item?.everyMonths?.toString() ?: "") }
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text(if (item == null) "Novo item" else "Editar item") },

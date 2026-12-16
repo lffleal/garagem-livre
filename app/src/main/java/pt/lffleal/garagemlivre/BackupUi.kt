@@ -24,6 +24,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -40,7 +41,7 @@ fun BackupCard(d: AppData) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<Pair<Backup.Incoming, String>?>(null) } // (dados lidos, origem)
-    var pasting by remember { mutableStateOf(false) }
+    var pasting by rememberSaveable { mutableStateOf(false) }
     var copies by remember { mutableStateOf<List<Backup.Copy>?>(null) }
     fun toast(m: String) = Toast.makeText(ctx, m, Toast.LENGTH_LONG).show()
 
@@ -113,7 +114,7 @@ fun BackupCard(d: AppData) {
     }
 
     if (pasting) {
-        var text by remember { mutableStateOf("") }
+        var text by rememberSaveable { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { pasting = false },
             title = { Text("Colar cópia em texto") },

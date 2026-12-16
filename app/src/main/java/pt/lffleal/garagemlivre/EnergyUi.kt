@@ -48,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -67,11 +68,11 @@ fun EnergyScreen(d: AppData) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var editOut by remember { mutableStateOf<Session?>(null) }
-    var addOut by remember { mutableStateOf(false) }
+    var addOut by rememberSaveable { mutableStateOf(false) }
     var detail by remember { mutableStateOf<Session?>(null) }
 
     var open by remember { mutableStateOf(setOf<String>()) }
-    var src by remember { mutableStateOf("todos") } // todos / casa / fora
+    var src by rememberSaveable { mutableStateOf("todos") } // todos / casa / fora
     fun pick(x: Session) = CarFilter.matches(d, x) && when (src) { "casa" -> x.source != "FORA"; "fora" -> x.source == "FORA"; else -> true }
     val sd = d.settings.cycleStartDay
     val current = Cycles.current(sd).key
@@ -259,7 +260,7 @@ private fun SessionRow(s: Session, d: AppData, showCar: Boolean, onClick: () -> 
 @Composable
 private fun SessionDetail(s: Session, d: AppData, onClose: () -> Unit) {
     val elec = d.cars.filter { it.type == CarType.ELETRICO }
-    var carId by remember { mutableStateOf(s.carId) }
+    var carId by rememberSaveable { mutableStateOf(s.carId) }
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text("Carregamento de ${fmtDateTime(s.start)}") },
@@ -324,15 +325,15 @@ private fun ImportResultDialog(r: Importer.Result, d: AppData, onClose: () -> Un
 private fun OutsideDialog(d: AppData, edit: Session?, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val elec = d.cars.filter { it.active && it.type == CarType.ELETRICO }.ifEmpty { d.cars }
-    var date by remember { mutableStateOf(fmtDate(edit?.start ?: System.currentTimeMillis())) }
-    var kwh by remember { mutableStateOf((edit?.kwh).str(1)) }
-    var eur by remember { mutableStateOf((edit?.manualCost).str(2)) }
-    var note by remember { mutableStateOf(edit?.note ?: "") }
-    var carId by remember { mutableStateOf(edit?.carId ?: elec.firstOrNull()?.id ?: "") }
-    var photo by remember { mutableStateOf(edit?.photo ?: "") }
+    var date by rememberSaveable { mutableStateOf(fmtDate(edit?.start ?: System.currentTimeMillis())) }
+    var kwh by rememberSaveable { mutableStateOf((edit?.kwh).str(1)) }
+    var eur by rememberSaveable { mutableStateOf((edit?.manualCost).str(2)) }
+    var note by rememberSaveable { mutableStateOf(edit?.note ?: "") }
+    var carId by rememberSaveable { mutableStateOf(edit?.carId ?: elec.firstOrNull()?.id ?: "") }
+    var photo by rememberSaveable { mutableStateOf(edit?.photo ?: "") }
     var reading by remember { mutableStateOf(false) }
-    var readMsg by remember { mutableStateOf("") }
-    var showPhoto by remember { mutableStateOf(false) }
+    var readMsg by rememberSaveable { mutableStateOf("") }
+    var showPhoto by rememberSaveable { mutableStateOf(false) }
     val original = edit?.photo ?: ""
 
     fun useImage(uri: Uri) {

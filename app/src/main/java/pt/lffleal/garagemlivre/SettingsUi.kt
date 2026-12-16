@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -49,17 +50,17 @@ fun SettingsScreen(d: AppData) {
     val scope = rememberCoroutineScope()
     val s = d.settings
 
-    var token by remember { mutableStateOf(s.apiKey) }
-    var showToken by remember { mutableStateOf(false) }
-    var price by remember { mutableStateOf(if (s.priceKwh > 0) fmtNum(s.priceKwh, 4) else "") }
-    var solar by remember { mutableStateOf(fmtNum(s.solarCostKwh, 4)) }
-    var cycleDay by remember { mutableStateOf(s.cycleStartDay.toString()) }
-    var manual by remember { mutableStateOf((s.dieselManual).str(3)) }
-    var showRaw by remember { mutableStateOf(false) }
+    var token by rememberSaveable { mutableStateOf(s.apiKey) }
+    var showToken by rememberSaveable { mutableStateOf(false) }
+    var price by rememberSaveable { mutableStateOf(if (s.priceKwh > 0) fmtNum(s.priceKwh, 4) else "") }
+    var solar by rememberSaveable { mutableStateOf(fmtNum(s.solarCostKwh, 4)) }
+    var cycleDay by rememberSaveable { mutableStateOf(s.cycleStartDay.toString()) }
+    var manual by rememberSaveable { mutableStateOf((s.dieselManual).str(3)) }
+    var showRaw by rememberSaveable { mutableStateOf(false) }
     var editCar by remember { mutableStateOf<Car?>(null) }
-    var newCar by remember { mutableStateOf(false) }
+    var newCar by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    var histFrom by remember { mutableStateOf(fmtDate(if (s.historyFrom > 0) s.historyFrom else Sync.historyStart().toMillis())) }
+    var histFrom by rememberSaveable { mutableStateOf(fmtDate(if (s.historyFrom > 0) s.historyFrom else Sync.historyStart().toMillis())) }
 
     fun toast(m: String) = Toast.makeText(ctx, m, Toast.LENGTH_LONG).show()
 

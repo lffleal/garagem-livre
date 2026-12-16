@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -48,9 +49,9 @@ import java.time.LocalDate
 @Composable
 fun SavingsScreen(d: AppData) {
     var kmDialog by remember { mutableStateOf<Pair<String?, KmReading?>?>(null) } // (carId, leitura a editar)
-    var showReadings by remember { mutableStateOf(false) }
+    var showReadings by rememberSaveable { mutableStateOf(false) }
     var tripDialog by remember { mutableStateOf<Trip?>(null) }
-    var newTrip by remember { mutableStateOf(false) }
+    var newTrip by rememberSaveable { mutableStateOf(false) }
     val cars = CarFilter.cars(d)
     val cycles = Cycles.all(d)
     val aggs = remember(d, cars, cycles) { cycles.map { it to Calc.agg(d, cars, it) } }
@@ -188,9 +189,9 @@ fun KmDialog(d: AppData, carIdIn: String?, edit: KmReading?, onClose: () -> Unit
     val ctx = LocalContext.current
     val sd = d.settings.cycleStartDay
     val cars = d.cars.filter { it.active }.ifEmpty { d.cars }
-    var carId by remember { mutableStateOf(edit?.carId ?: carIdIn ?: cars.firstOrNull()?.id ?: "") }
-    var date by remember { mutableStateOf(fmtDate(edit?.let { Calc.kmDate(it, sd) } ?: System.currentTimeMillis())) }
-    var km by remember { mutableStateOf(edit?.km?.toString() ?: "") }
+    var carId by rememberSaveable { mutableStateOf(edit?.carId ?: carIdIn ?: cars.firstOrNull()?.id ?: "") }
+    var date by rememberSaveable { mutableStateOf(fmtDate(edit?.let { Calc.kmDate(it, sd) } ?: System.currentTimeMillis())) }
+    var km by rememberSaveable { mutableStateOf(edit?.km?.toString() ?: "") }
     val last = d.km.filter { it.carId == carId }.maxByOrNull { Calc.kmDate(it, sd) }
 
     AlertDialog(
@@ -284,11 +285,11 @@ private fun TripsCard(d: AppData, onOpen: (Trip?) -> Unit) {
 private fun TripDialog(d: AppData, edit: Trip?, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val cars = d.cars.filter { it.active }.ifEmpty { d.cars }
-    var name by remember { mutableStateOf(edit?.name ?: "") }
-    var carId by remember { mutableStateOf(edit?.carId ?: CarFilter.cars(d).singleOrNull()?.id ?: cars.firstOrNull()?.id ?: "") }
-    var from by remember { mutableStateOf(edit?.let { fmtDate(it.from) } ?: "") }
-    var to by remember { mutableStateOf(edit?.let { fmtDate(it.to) } ?: "") }
-    var km by remember { mutableStateOf(edit?.km?.toString() ?: "") }
+    var name by rememberSaveable { mutableStateOf(edit?.name ?: "") }
+    var carId by rememberSaveable { mutableStateOf(edit?.carId ?: CarFilter.cars(d).singleOrNull()?.id ?: cars.firstOrNull()?.id ?: "") }
+    var from by rememberSaveable { mutableStateOf(edit?.let { fmtDate(it.from) } ?: "") }
+    var to by rememberSaveable { mutableStateOf(edit?.let { fmtDate(it.to) } ?: "") }
+    var km by rememberSaveable { mutableStateOf(edit?.km?.toString() ?: "") }
 
     AlertDialog(
         onDismissRequest = onClose,
