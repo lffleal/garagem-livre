@@ -32,6 +32,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
@@ -92,8 +93,8 @@ fun SummaryScreen(d: AppData, onNav: (String) -> Unit) {
     val cycles = Cycles.all(d)
     val current = Cycles.current(d.settings.cycleStartDay).key
     val t = remember(d, cars, cycles) { Totals(cycles.reversed().map { it to Calc.agg(d, cars, it) }) }
-    var kmOpen by remember { mutableStateOf(false) }
-    var menu by remember { mutableStateOf(false) }
+    var kmOpen by rememberSaveable { mutableStateOf(false) }
+    var menu by rememberSaveable { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),

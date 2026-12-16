@@ -197,7 +197,19 @@ object Sync {
     private const val PAGE = 5          // a V2C devolve no máximo 5 carregamentos por pedido
     private const val MAX_CALLS = 700   // limite diário da V2C: 1000 pedidos
 
-    /** Contadores da última importação (para a mensagem do histórico). */
+    /**
+     * Só corre uma sincronização de cada vez (a automática de hora a hora, o botão de Energia, as Definições
+     * e a configuração inicial podem coincidir). Quem chega quando outra está a correr recebe uma mensagem.
+     */
+    private val running = java.util.concurrent.locks.ReentrantLock()
+    const val BUSY = "Já está a decorrer uma sincronização. Tenta daqui a pouco."
+
+    internal fun exclusive(block: () -> String): String {
+        if (!running.tryLock()) return BUSY
+        try { return block() } finally { running.unlock() }
+    }
+
+    /** Contadores da última importação (para a mensagem do histórico). Protegidos por [running]. */
     private var cappedDays = 0
     private var recovered = 0
 
@@ -306,8 +318,8 @@ object Sync {
     }
 
     /** Importa tudo desde [from] (dia em que chegou o carro). */
-    fun importHistory(from: java.time.LocalDate, ctx: Context? = null): String {
-        if (Store.current.settings.apiKey.isBlank()) return "Falta o token da V2C."
+    fun importHistory(from: java.time.LocalDate, ctx: Context? = null): String = exclusive {
+        if (Store.current.settings.apiKey.isBlank()) return@exclusive "Falta o token da V2C."
         val msg = try {
             cappedDays = 0; recovered = 0
             val (added, read, calls) = pull(ctx, from, ask = false)
@@ -321,18 +333,18 @@ object Sync {
             "Erro: ${e.message ?: e.javaClass.simpleName}"
         }
         Store.update { it.copy(settings = it.settings.copy(historyMsg = msg)) }
-        return msg
+        msg
     }
 
     /** Sincronização normal: os últimos dias (desde o último carregamento conhecido, com margem). */
-    fun run(ctx: Context? = null): String {
+    fun run(ctx: Context? = null): String = exclusive {
         val s = Store.current.settings
-        if (s.apiKey.isBlank()) return "Falta o token da V2C (Definições)."
+        if (s.apiKey.isBlank()) return@exclusive "Falta o token da V2C (Definições)."
         // Primeira vez: o histórico todo desde a chegada do carro.
         if (s.historyFrom == 0L || s.historyFmt != HISTORY_V) {
             val m = importHistory(historyStart(), ctx)
             Store.update { it.copy(settings = it.settings.copy(lastSync = System.currentTimeMillis(), lastSyncMsg = m)) }
-            return m
+            return@exclusive m
         }
         val last = Store.current.sessions.filter { it.source == "CASA" }.maxOfOrNull { it.start }
         val from = (last?.toDate() ?: java.time.LocalDate.now(ZONE).minusDays(14)).minusDays(2)
@@ -347,7 +359,7 @@ object Sync {
             "Erro: ${e.message ?: e.javaClass.simpleName}"
         }
         Store.update { it.copy(settings = it.settings.copy(lastSync = System.currentTimeMillis(), lastSyncMsg = msg)) }
-        return msg
+        msg
     }
 
     /** O histórico automático começa no dia em que chegou o primeiro carro elétrico (ou há 6 meses). */

@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -142,8 +143,8 @@ fun CarForm(car: Car?, onClose: () -> Unit) {
 fun SetupScreen() {
     val ctx = LocalContext.current
     val f = remember { CarFields(null, defaults = true) }
-    var token by remember { mutableStateOf("") }
-    var price by remember { mutableStateOf("0,1759") }
+    var token by rememberSaveable { mutableStateOf("") }
+    var price by rememberSaveable { mutableStateOf("0,1759") }
 
     Column(
         Modifier.fillMaxSize().statusBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
