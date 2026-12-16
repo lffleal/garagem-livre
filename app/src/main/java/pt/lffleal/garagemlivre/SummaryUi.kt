@@ -184,7 +184,7 @@ fun SummaryScreen(d: AppData, onNav: (String) -> Unit) {
                 val since = cars.singleOrNull()?.since?.takeIf { it > 0 }
                 if (since != null) Hint("De ${fmtDate(since)} até hoje")
                 StatRow("Km feitos", "${fmtInt(t.km)} km")
-                StatRow("Energia", fmtKwh(t.kwhHome + t.kwhOut) + if (t.kwhOut > 0) " · fora ${fmtNum(t.kwhOut)}" else "")
+                StatRow("Energia", fmtKwh(t.kwhHome + t.kwhOut) + if (t.kwhOut > 0) " · fora ${fmtKwh(t.kwhOut)}" else "")
                 StatRow("Consumo médio", t.allKwhPer100?.let { fmtNum(it) + " kWh/100 km" } ?: "—")
                 StatRow("Gasto em eletricidade", fmtEur(t.costAll))
                 StatRow("Custo médio", t.allEurPer100?.let { fmtEur(it) + " /100 km" } ?: "—")
@@ -235,24 +235,23 @@ fun SummaryScreen(d: AppData, onNav: (String) -> Unit) {
             .filter { it.kmLeft != null || it.daysLeft != null }
             .minByOrNull { du -> minOf(du.kmLeft?.let { it / 50.0 } ?: Double.MAX_VALUE, du.daysLeft?.toDouble() ?: Double.MAX_VALUE) }
         if (next != null) item {
-            val txt = buildString {
-                append(next.item.name)
-                when {
-                    next.overdue -> append(" — já passou")
-                    next.kmLeft != null && (next.daysLeft == null || next.kmLeft / 50.0 < next.daysLeft) -> append(" daqui a ${fmtInt(next.kmLeft)} km")
-                    next.daysLeft != null -> append(" daqui a ${next.daysLeft} dias")
-                }
-            }
+            val warn = next.overdue || next.soon
+            val fg = when { next.overdue -> Palette.Red600; next.soon -> Palette.Amber800; else -> MaterialTheme.colorScheme.onSurface }
+            val icon = when { next.overdue -> Palette.Red600; next.soon -> Palette.Amber600; else -> MaterialTheme.colorScheme.primary }
             Row(
                 Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
-                    .background(if (next.overdue) Palette.Red50 else Palette.Amber50)
+                    .background(when { next.overdue -> Palette.Red50; warn -> Palette.Amber50; else -> MaterialTheme.colorScheme.surfaceContainer })
                     .clickable { onNav("manutencao") }.padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(maintIcon(next.item.name), null, tint = if (next.overdue) Palette.Red600 else Palette.Amber600)
+                Icon(maintIcon(next.item.name), null, tint = icon)
                 Spacer(Modifier.width(10.dp))
-                Text(txt, Modifier.weight(1f), color = if (next.overdue) Palette.Red600 else Palette.Amber800, style = MaterialTheme.typography.bodyMedium)
-                Icon(Icons.Filled.ChevronRight, null, tint = Palette.Amber600)
+                Column(Modifier.weight(1f)) {
+                    Text("Próxima manutenção", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(next.item.name, color = fg, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                    Text(dueText(next), color = fg, style = MaterialTheme.typography.bodyMedium)
+                }
+                Icon(Icons.Filled.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         // Tabela
@@ -264,10 +263,10 @@ fun SummaryScreen(d: AppData, onNav: (String) -> Unit) {
                     val partial = cy.key == current || m.kmPartial
                     TableRow(
                         cy.title.replace(" 20", " '").replace(" – ", "–") + if (partial) "*" else "",
-                        m.km?.toString() ?: "—",
+                        m.km?.let { fmtInt(it) } ?: "—",
                         m.kwhPer100?.let { fmtNum(it) } ?: "—",
                         m.eurPer100?.let { fmtNum(it, 2) } ?: "—",
-                        m.saving?.let { fmtNum(it, 0) + " €" } ?: "—",
+                        m.saving?.let { fmtEur0(it) } ?: "—",
                     )
                 }
                 Hint("* período em curso: conta só até à última leitura de km. «—» = sem km registados nesse período.")

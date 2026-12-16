@@ -105,12 +105,13 @@ private fun CycleCard(d: AppData, cy: Cycle, m: Calc.Agg, onKm: () -> Unit) {
     Card(
         Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        border = if (isCurrent) androidx.compose.foundation.BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(cy.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Hint(cy.label + if (isCurrent) " · em curso" else "")
+                    Text(cy.title + if (isCurrent) " (em curso)" else "", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Hint(cy.label)
                 }
                 m.saving?.let { v ->
                     Box(
@@ -145,8 +146,8 @@ private fun CycleCard(d: AppData, cy: Cycle, m: Calc.Agg, onKm: () -> Unit) {
             }
             val kwhTxt = buildString {
                 append(fmtKwh(m.kwhTotal))
-                if (m.kwhSolar > 0.05) append(" · ☀ ${fmtNum(m.kwhSolar)}")
-                if (m.kwhOut > 0) append(" · fora ${fmtNum(m.kwhOut)}")
+                if (m.kwhSolar > 0.05) append(" · sol ${fmtKwh(m.kwhSolar)}")
+                if (m.kwhOut > 0) append(" · fora ${fmtKwh(m.kwhOut)}")
                 m.fuelPrice?.let { append(" · gasóleo ${fmtNum(it, 3)} €/L") }
             }
             Hint(kwhTxt)
@@ -245,7 +246,7 @@ private fun ReadingsDialog(d: AppData, onEdit: (KmReading) -> Unit, onClose: () 
                 list.forEach { r ->
                     val car = d.cars.firstOrNull { it.id == r.carId }?.name ?: ""
                     Column(Modifier.fillMaxWidth().clickable { onEdit(r) }) {
-                        StatRow(fmtDate(Calc.kmDate(r, sd)), "${r.km} km")
+                        StatRow(fmtDate(Calc.kmDate(r, sd)), fmtKm(r.km))
                         if (d.cars.size > 1) Hint(car)
                     }
                 }
