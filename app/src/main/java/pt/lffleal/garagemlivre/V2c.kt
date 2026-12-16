@@ -64,25 +64,6 @@ object V2c {
         return out.toList()
     }
 
-    fun statsGlobal(apiKey: String): String = call("GET", "/stadistic/global/me", apiKey)
-
-    /** Formatos de data a experimentar nos filtros do histórico (a documentação não diz qual é). */
-    val DATE_FORMATS = listOf("yyyy-MM-dd", "yyyy-MM-dd'T'HH:mm:ss", "dd/MM/yyyy", "epoch")
-
-    fun fmtParam(d: java.time.LocalDate, fmt: String, endOfDay: Boolean): String =
-        if (fmt == "epoch") {
-            val t = if (endOfDay) d.plusDays(1).toMillis() - 1 else d.toMillis()
-            t.toString()
-        } else {
-            val dt = if (endOfDay) d.atTime(23, 59, 59) else d.atStartOfDay()
-            DateTimeFormatter.ofPattern(fmt).format(dt)
-        }
-
-    fun statsGlobalRange(apiKey: String, from: java.time.LocalDate, to: java.time.LocalDate, fmt: String): String =
-        call("GET", "/stadistic/global/me?endChargeDateStart=${enc(fmtParam(from, fmt, false))}" +
-            "&endChargeDateEnd=${enc(fmtParam(to, fmt, true))}", apiKey)
-    fun statsDevice(apiKey: String, deviceId: String): String = call("GET", "/stadistic/device?deviceId=${enc(deviceId)}", apiKey)
-
     /** Carregamentos do carregador entre duas datas (AAAA-MM-DD). A V2C devolve no máximo 5 por pedido. */
     fun statsDeviceRange(apiKey: String, deviceId: String, from: java.time.LocalDate, to: java.time.LocalDate): String =
         call("GET", "/stadistic/device?deviceId=${enc(deviceId)}&chargeDateStart=$from&chargeDateEnd=$to", apiKey)
@@ -93,7 +74,6 @@ object V2c {
         is JSONObject -> n.optJSONArray("data")?.length() ?: 1
         else -> 0
     }
-    fun reported(apiKey: String, deviceId: String): String = call("GET", "/device/reported?deviceId=${enc(deviceId)}", apiKey)
 
     // ---------- leitura tolerante do JSON ----------
 
@@ -113,15 +93,6 @@ object V2c {
         is Number -> v.toDouble()
         is String -> v.trim().replace(",", ".").toDoubleOrNull()
         else -> null
-    }
-
-    private fun keyMatch(o: JSONObject, exact: List<String>, contains: List<String>, exclude: List<String> = emptyList()): String? {
-        val keys = o.keys().asSequence().toList()
-        keys.firstOrNull { k -> exact.any { it == k.lowercase() } }?.let { return it }
-        return keys.firstOrNull { k ->
-            val lk = k.lowercase()
-            contains.any { lk.contains(it) } && exclude.none { lk.contains(it) }
-        }
     }
 
     fun parseTime(v: Any?): Long? {
@@ -148,9 +119,6 @@ object V2c {
         }
     }
 
-    private val SOLAR = listOf("fv", "solar", "sun", "photovolt", "pv")
-
-    /** Transforma um objeto JSON numa sessão, se tiver energia e uma data. */
     /**
      * Formato real das estatísticas V2C (confirmado em dez/2026):
      * {"id":41931608,"deviceId":"MFC8DB","startChargeDate":"2026-12-11T21:37:51","endChargeDate":"…",
@@ -174,46 +142,8 @@ object V2c {
         )
     }
 
-    fun toSession(o: JSONObject, deviceId: String, carId: String): Session? {
-        if (o.has("startChargeDate")) return v2cSession(o, deviceId, carId)
-        val energyKey = keyMatch(
-            o,
-            exact = listOf("energy", "energia", "kwh", "chargeenergy", "totalenergy", "energycharged", "chargedenergy"),
-            contains = listOf("energy", "energia", "kwh"),
-            exclude = SOLAR + listOf("byhour", "price", "cost", "grid", "house", "max", "min", "limit", "until"),
-        ) ?: return null
-        var kwh = num(o.opt(energyKey)) ?: return null
-        if (kwh > 300) kwh /= 1000.0 // veio em Wh
-        if (kwh < 0.05) return null
-
-        val startKey = keyMatch(o, listOf("startcharge", "datestart", "startdate", "start", "init", "inicio", "chargedatestart"),
-            listOf("start", "inicio", "begin", "init"), listOf("energy", "kwh"))
-        val endKey = keyMatch(o, listOf("endcharge", "dateend", "enddate", "end", "fin", "chargedateend", "endchargedate"),
-            listOf("end", "fin", "stop"), listOf("energy", "kwh", "send"))
-        val anyDateKey = keyMatch(o, listOf("datetime", "date", "timestamp", "createdat", "created_at", "fecha"),
-            listOf("date", "time", "fecha"), listOf("update", "seconds", "minutes"))
-        val start = startKey?.let { parseTime(o.opt(it)) } ?: anyDateKey?.let { parseTime(o.opt(it)) } ?: return null
-        val end = endKey?.let { parseTime(o.opt(it)) } ?: start
-
-        val solarKey = o.keys().asSequence().firstOrNull { k ->
-            val lk = k.lowercase()
-            SOLAR.any { lk.contains(it) } && (lk.contains("energy") || lk.contains("kwh") || lk.contains("energia"))
-        }
-        var solar = solarKey?.let { num(o.opt(it)) }
-        if (solar != null && solar > 300) solar /= 1000.0
-
-        val costKey = keyMatch(o, listOf("cost", "coste", "importe", "amount", "totalcost", "chargecost", "price_total"),
-            listOf("cost", "coste", "importe", "amount"), listOf("kwh", "unit"))
-        val cost = costKey?.let { num(o.opt(it)) }
-
-        val idKey = keyMatch(o, listOf("idcharge", "chargeid", "id", "_id", "sessionid"), emptyList())
-        val id = idKey?.let { o.optString(it).takeIf { s -> s.isNotBlank() && s != "null" } } ?: "$deviceId-$start"
-
-        return Session(
-            id = "v2c-$id", carId = carId, start = start, end = maxOf(end, start), kwh = kwh,
-            kwhSolar = solar?.coerceIn(0.0, kwh), v2cCost = cost, source = "CASA", raw = o.toString(),
-        )
-    }
+    /** Só os registos com o formato da V2C contam como carregamentos (os outros objetos da resposta são ignorados). */
+    fun toSession(o: JSONObject, deviceId: String, carId: String): Session? = v2cSession(o, deviceId, carId)
 
     /** Horas de início de todos os registos, mesmo os sem energia (ocupam lugar nos 5). */
     fun rawStarts(body: String): List<Long> {
@@ -247,8 +177,9 @@ object Sync {
                     byId[s.id] = s.copy(carId = old.carId, note = old.note, assigned = old.assigned)
                 }
             }
-            cur.copy(sessions = byId.values.sortedByDescending { it.start }, settings = cur.settings.copy(lastRaw = raw.take(20000)))
+            cur.copy(sessions = byId.values.sortedByDescending { it.start })
         }
+        Store.saveLastRaw(raw)
         return news
     }
 

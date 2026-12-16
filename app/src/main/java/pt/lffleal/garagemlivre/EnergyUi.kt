@@ -190,7 +190,7 @@ fun EnergyScreen(d: AppData) {
     detail?.let { s -> SessionDetail(s, d) { detail = null } }
 }
 
-/** Cartão de um período (21 a 20): totais; ao tocar abre/fecha a lista de carregamentos. */
+/** Cartão de um período (do dia de início ao dia anterior do mês seguinte): totais; ao tocar abre/fecha a lista de carregamentos. */
 @Composable
 private fun PeriodCard(cy: Cycle, list: List<Session>, d: AppData, isOpen: Boolean, isCurrent: Boolean, maxKwh: Double, onClick: () -> Unit) {
     val home = list.filter { it.source != "FORA" }

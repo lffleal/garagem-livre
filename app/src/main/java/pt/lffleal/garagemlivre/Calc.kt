@@ -23,6 +23,9 @@ fun fmtDateTime(ms: Long): String =
     DateTimeFormatter.ofPattern("dd/MM HH:mm", PT).format(Instant.ofEpochMilli(ms).atZone(ZONE))
 
 /** Lê números escritos à portuguesa ("0,1834") ou à inglesa. */
+/** "21 a 20" para um ciclo que começa no dia 21. */
+fun cyclePeriod(startDay: Int): String = "$startDay a ${startDay - 1}" // o dia de início vai de 2 a 28
+
 fun parseNum(s: String): Double? = s.trim().replace("€", "").replace(" ", "").replace(",", ".").toDoubleOrNull()
 
 fun parseDate(s: String): LocalDate? {

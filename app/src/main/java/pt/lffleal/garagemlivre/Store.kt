@@ -21,11 +21,24 @@ object Store {
     /** true = não se conseguiu pôr de parte um ficheiro estragado: não se grava por cima dele. */
     @Volatile private var blocked = false
 
+    /**
+     * Última resposta da V2C (só para consulta nas Definições). Fica num ficheiro à parte para não
+     * engordar os dados, as cópias automáticas e as exportações.
+     */
+    private var rawFile: File? = null
+
+    fun saveLastRaw(raw: String) {
+        runCatching { rawFile?.writeText(raw.take(20000)) }
+    }
+
+    fun lastRaw(): String = runCatching { rawFile?.takeIf { it.exists() }?.readText() }.getOrNull() ?: ""
+
     fun init(ctx: Context) {
         synchronized(lock) {
             if (file != null) return
             val f = File(ctx.filesDir, "garagem.json")
             file = f
+            rawFile = File(ctx.filesDir, "v2c-ultima-resposta.json")
             Backup.init(ctx.filesDir)
             val loaded = load(f)
             // Instalações anteriores à configuração inicial já tinham carro: não voltam a perguntar.
@@ -173,8 +186,6 @@ object Store {
 }
 
 object Defaults {
-    const val ID4 = "id4"
-
     /** Arranque: sem carros. O ecrã de configuração inicial pergunta qual é o carro. */
     fun firstRun(): AppData = AppData(settings = Settings(priceKwh = 0.1759)) // fatura EDP nov 2026: 0,1671 − 15% + IEC, IVA 23%
 

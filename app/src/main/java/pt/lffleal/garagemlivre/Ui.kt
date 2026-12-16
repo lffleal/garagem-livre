@@ -323,10 +323,6 @@ fun CarTabs(d: AppData) {
     }
 }
 
-/** Antigo seletor por botões (substituído pelos separadores). */
-@Composable
-fun CarFilterChips(d: AppData) {}
-
 // ---------- peças comuns ----------
 
 @Composable

@@ -92,7 +92,7 @@ fun SavingsScreen(d: AppData) {
         }
         item { TripsCard(d) { t -> if (t == null) newTrip = true else tripDialog = t } }
         item {
-            Hint("Cada período vai de 21 a 20, como a fatura da EDP, e compara o que gastaste em eletricidade com o gasóleo " +
+            Hint("Cada período vai de ${cyclePeriod(d.settings.cycleStartDay)}, como a fatura da eletricidade, e compara o que gastaste em eletricidade com o gasóleo " +
                 "que o carro antigo gastaria nos mesmos km. «≈» = km estimados entre leituras. Toca nos km para registar uma leitura.")
         }
     }

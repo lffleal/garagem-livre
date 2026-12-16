@@ -217,7 +217,7 @@ fun SettingsScreen(d: AppData) {
         }
     }
 
-    if (showRaw) RawDialog(s.lastRaw) { showRaw = false }
+    if (showRaw) RawDialog(remember { Store.lastRaw() }) { showRaw = false }
     if (editCar != null || newCar) CarDialog(editCar) { editCar = null; newCar = false }
 }
 
