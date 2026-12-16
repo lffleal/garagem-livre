@@ -27,8 +27,12 @@ class MigrationsTest {
         )
         val after = Migrations.apply(before)
         assertTrue(after.trips.isEmpty())
-        // Uma leitura estimada no último dia de cada viagem.
-        assertEquals(setOf(day(2026, 8, 1), day(2026, 8, 15)), (after.km - before.km.toSet()).map { it.date.toDate() }.toSet())
+        // Uma só leitura estimada, a 15/08: 0 + 300 + 1300 + média diária × dias normais.
+        // Média: (6000 − 1600) km em 82 dias sem viagem (91 − 9) = 53,66/dia. De 21/07 às 20h ao fim de 15/08
+        // vão 25,17 dias, 9 deles de viagem → 16,17 × 53,66 = 868 km.
+        val added = after.km - before.km.toSet()
+        assertEquals(listOf(day(2026, 8, 15)), added.map { it.date.toDate() })
+        assertEquals(1600 + 868, added.single().km, 2.0)
         // Os km de cada período ficam iguais (2727, 1663 e 1610; no máximo 1 km de arredondamento).
         for (c in cycles) {
             val a = Calc.kmFor(before, "a", c)!!.km

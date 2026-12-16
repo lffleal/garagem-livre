@@ -17,23 +17,41 @@ object Migrations {
     }
 
     /**
-     * As "viagens longas" deixaram de existir. Cada viagem passa a uma leitura de km estimada no último dia
-     * dela, com o valor que a app já calculava. Assim os km de cada período ficam iguais (as leituras
-     * seguintes de cada mês já apanham qualquer viagem). Uma viagem sem leitura depois dela fica como está.
+     * As "viagens longas" deixaram de existir. As viagens de cada carro num mesmo período passam a uma só
+     * leitura de km estimada no fim do último dia da última delas: km da leitura anterior + km das viagens
+     * + média diária nos outros dias (o valor que a app já calculava). Assim os km de cada período ficam
+     * iguais, e as leituras de cada mês passam a apanhar qualquer viagem. Se uma só leitura mudasse os km
+     * de algum período, fica uma por viagem. Uma viagem sem leitura depois dela fica como está.
      */
     internal fun tripsToReadings(d: AppData): AppData {
         val sd = d.settings.cycleStartDay
-        val add = ArrayList<KmReading>()
-        val keep = ArrayList<Trip>()
-        for (t in d.trips.sortedBy { it.to }) {
-            // No fim do último dia da viagem (23:59), para os km da viagem ficarem todos antes da leitura.
-            val date = t.to + DAY - 60_000L
-            val at = Calc.kmAt(d, t.carId, date)
-            if (at == null) { keep.add(t); continue }
-            val near = (d.km + add).any { it.carId == t.carId && kotlin.math.abs(Calc.kmDate(it, sd) - date) <= DAY }
-            if (!near) add.add(KmReading(newId(), t.carId, "", date, Math.round(at.km).toInt()))
+        fun endOf(t: Trip) = t.to + DAY - 60_000L // 23:59 do último dia: os km da viagem ficam todos antes
+        fun readingsFor(trips: List<Trip>, already: List<KmReading>): List<KmReading> {
+            val out = ArrayList<KmReading>()
+            for (t in trips) {
+                val date = endOf(t)
+                val at = Calc.kmAt(d, t.carId, date) ?: continue
+                val near = (already + out).any { it.carId == t.carId && kotlin.math.abs(Calc.kmDate(it, sd) - date) <= DAY }
+                if (!near) out.add(KmReading(newId(), t.carId, "", date, Math.round(at.km).toInt()))
+            }
+            return out
         }
-        return d.copy(km = d.km + add, trips = keep)
+        val convertible = d.trips.filter { Calc.kmAt(d, it.carId, endOf(it)) != null }
+        val keep = d.trips - convertible.toSet()
+        // Uma leitura por carro e por período: a da viagem que acaba mais tarde.
+        val last = convertible.groupBy { it.carId to Cycles.of(endOf(it).toDate(), sd).key }.values.map { g -> g.maxBy { it.to } }
+        val few = d.copy(km = d.km + readingsFor(last.sortedBy { it.to }, d.km), trips = keep)
+        if (sameKm(d, few)) return few
+        return d.copy(km = d.km + readingsFor(convertible.sortedBy { it.to }, d.km), trips = keep)
+    }
+
+    /** Os km de cada carro em cada período são os mesmos (até 1 km de arredondamento). */
+    private fun sameKm(a: AppData, b: AppData): Boolean = a.cars.all { c ->
+        Cycles.all(a).all { cy ->
+            val x = Calc.kmFor(a, c.id, cy)?.km
+            val y = Calc.kmFor(b, c.id, cy)?.km
+            (x == null && y == null) || (x != null && y != null && kotlin.math.abs(x - y) <= 1)
+        }
     }
 
     /**
