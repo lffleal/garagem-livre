@@ -133,6 +133,9 @@ data class AppData(
     val fuelLogEspecial: Map<String, Double> = emptyMap(),
     val fuelLogSimplesBp: Map<String, Double> = emptyMap(),
     val fuelLogEspecialBp: Map<String, Double> = emptyMap(),
+    /** Médias nacionais de cada dia publicadas pela DGEG ("AAAA-MM-DD" → €/L). */
+    val fuelNatSimples: Map<String, Double> = emptyMap(),
+    val fuelNatEspecial: Map<String, Double> = emptyMap(),
 )
 
 // ---------- JSON ----------
@@ -202,6 +205,8 @@ object Json {
         o.put("fuelLogEspecial", JSONObject(d.fuelLogEspecial as Map<*, *>))
         o.put("fuelLogSimplesBp", JSONObject(d.fuelLogSimplesBp as Map<*, *>))
         o.put("fuelLogEspecialBp", JSONObject(d.fuelLogEspecialBp as Map<*, *>))
+        o.put("fuelNatSimples", JSONObject(d.fuelNatSimples as Map<*, *>))
+        o.put("fuelNatEspecial", JSONObject(d.fuelNatEspecial as Map<*, *>))
         return o.toString()
     }
 
@@ -287,6 +292,6 @@ object Json {
             return m
         }
         return AppData(s, cars, sessions, km, trips, items, recs, fuel, dmap("fuelLogSimples"), dmap("fuelLogEspecial"),
-            dmap("fuelLogSimplesBp"), dmap("fuelLogEspecialBp"))
+            dmap("fuelLogSimplesBp"), dmap("fuelLogEspecialBp"), dmap("fuelNatSimples"), dmap("fuelNatEspecial"))
     }
 }

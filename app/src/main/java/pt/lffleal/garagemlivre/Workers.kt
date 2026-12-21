@@ -70,9 +70,11 @@ class DailyWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
 
         // 1) Gasóleo: no máximo uma vez por dia.
         val s0 = Store.current.settings
-        if (System.currentTimeMillis() - s0.dieselDate > 20 * 3600_000L) runCatching { Dgeg.refresh() }
+        // Também quando ainda não há o histórico diário da DGEG (primeira vez depois de atualizar a app).
+        val noHistory = Store.current.fuelNatSimples.isEmpty() || Store.current.fuelNatEspecial.isEmpty()
+        if (noHistory || System.currentTimeMillis() - s0.dieselDate > 20 * 3600_000L) runCatching { Dgeg.refresh() }
 
-        // 2) O preço de cada dia fica registado (Dgeg.refresh): cada mês usa a sua própria média.
+        // 2) O preço de cada dia fica registado (Dgeg.refresh): cada ciclo usa a média dos seus dias.
         val sd = Store.current.settings.cycleStartDay
 
         // 3) Lembrete dos km: do dia de fecho até 6 dias depois, enquanto não houver leitura.

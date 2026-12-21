@@ -155,19 +155,58 @@ class CalcTest {
 
     @Test
     fun dieselPriceOfAMonth() {
-        // Sem preços registados pela app: média oficial da DGEG desse mês.
+        // Sem preços nenhuns: média oficial da DGEG desse mês.
         assertEquals(2.031, Calc.dieselMonth(data(), "2026-08")!!, 1e-9)
-        // Com 5 ou mais dias registados: a média desses dias.
+        // Com 5 ou mais dias registados: esses dias valem o seu preço e os outros a média deles.
         val log = (1..5).associate { "2026-08-%02d".format(it) to 2.0 + it / 100.0 } // 2,01 … 2,05
-        val d = data().copy(fuelLogSimples = log)
-        assertEquals(2.03, Calc.dieselMonth(d, "2026-08")!!, 1e-9)
-        // Com menos de 5 dias não chega: volta à média oficial.
-        assertEquals(2.031, Calc.dieselMonth(data().copy(fuelLogSimples = log.entries.take(4).associate { it.toPair() }), "2026-08")!!, 1e-9)
-        // BP misto sem preços BP desse mês: gasóleo especial = simples oficial + 5 cêntimos.
+        assertEquals(2.03, Calc.dieselMonth(data().copy(fuelLogSimples = log), "2026-08")!!, 1e-9)
+        // Com menos de 5 dias: esses dias com o seu preço, os outros com a média oficial.
+        val four = log.entries.take(4).associate { it.toPair() }
+        assertEquals((8.10 + 27 * 2.031) / 31, Calc.dieselMonth(data().copy(fuelLogSimples = four), "2026-08")!!, 1e-9)
+        // BP misto sem nenhum preço BP: gasóleo especial (média oficial do especial).
         val bp = data(settings = Settings(dieselMode = "BP_MISTO"))
-        assertEquals(2.081, Calc.dieselMonth(bp, "2026-08")!!, 1e-9)
+        assertEquals(2.056, Calc.dieselMonth(bp, "2026-08")!!, 1e-9)
         // Manual: o valor escrito.
         assertEquals(1.75, Calc.dieselMonth(data(settings = Settings(dieselMode = "MANUAL", dieselManual = 1.75)), "2026-08")!!, 1e-9)
+    }
+
+    private fun days(from: LocalDate, to: LocalDate, price: (LocalDate) -> Double): Map<String, Double> =
+        generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(to) }.associate { it.toString() to price(it) }
+
+    @Test
+    fun dieselUsesTheNationalAverageOfEachDay() {
+        // Médias nacionais diárias: 1,90 até 31/7 e 2,00 em agosto.
+        val nat = days(LocalDate.of(2026, 7, 1), LocalDate.of(2026, 8, 31)) { if (it.monthValue == 7) 1.90 else 2.00 }
+        val d = data(settings = Settings(dieselMode = "SIMPLES")).copy(fuelNatSimples = nat)
+        assertEquals((11 * 1.90 + 20 * 2.00) / 31, Calc.dieselFor(d, cycleJulAgo)!!, 1e-9)
+        // A média nacional manda sobre o registo do Porto no mesmo dia.
+        val porto = mapOf("2026-08-01" to 2.50)
+        assertEquals(2.00, Calc.dieselMonth(d.copy(fuelLogSimples = porto), "2026-08")!!, 1e-9)
+        // Especial: a sua própria média diária, não o simples + 5 cêntimos.
+        val esp = days(LocalDate.of(2026, 8, 1), LocalDate.of(2026, 8, 31)) { 2.02 }
+        val e = data(settings = Settings(dieselMode = "ESPECIAL")).copy(fuelNatSimples = nat, fuelNatEspecial = esp)
+        assertEquals(2.02, Calc.dieselMonth(e, "2026-08")!!, 1e-9)
+    }
+
+    @Test
+    fun bpIsEstimatedFromTheAverageWhereThereIsNoBpPrice() {
+        val nat = days(LocalDate.of(2026, 7, 1), LocalDate.of(2026, 12, 31)) { 2.00 }
+        val esp = days(LocalDate.of(2026, 7, 1), LocalDate.of(2026, 12, 31)) { 2.02 }
+        // A app só registou a BP em dezembro: simples +0,05, especial +0,15 em relação à média do dia.
+        val bpS = days(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 10)) { 2.05 }
+        val bpE = days(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 10)) { 2.17 }
+        val d = data(settings = Settings(dieselMode = "BP_MISTO", bpEspecialShare = 0.5))
+            .copy(fuelNatSimples = nat, fuelNatEspecial = esp, fuelLogSimplesBp = bpS, fuelLogEspecialBp = bpE)
+        val (mS, mE) = Calc.bpMargins(d)
+        assertEquals(0.05, mS!!, 1e-9)
+        assertEquals(0.15, mE!!, 1e-9)
+        // Agosto (sem BP): (2,00 + 0,05) × 0,5 + (2,02 + 0,15) × 0,5 = 2,11.
+        assertEquals(2.11, Calc.dieselFor(d, cycleJulAgo)!!, 1e-9)
+        assertTrue(Calc.dieselEstimated(d, cycleJulAgo))
+        // Preço fixado à mão: nem é estimado.
+        assertFalse(Calc.dieselEstimated(d.copy(fuelByCycle = mapOf(cycleJulAgo.key to 1.9)), cycleJulAgo))
+        // Noutros modos não há estimativa da BP.
+        assertFalse(Calc.dieselEstimated(d.copy(settings = Settings(dieselMode = "SIMPLES")), cycleJulAgo))
     }
 
     @Test

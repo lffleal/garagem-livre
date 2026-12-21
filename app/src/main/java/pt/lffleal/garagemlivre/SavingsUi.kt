@@ -149,6 +149,7 @@ private fun CycleCard(d: AppData, cy: Cycle, m: Calc.Agg, onKm: () -> Unit) {
             if (m.split) Hint("Inclui carregamentos sem carro escolhido, divididos pelos km (estimado).", warn = true)
             if (m.missingCost) Hint("Há carregamentos sem custo (falta o preço do kWh).", warn = true)
             if (m.km != null && m.fuelPrice == null) Hint("Falta o preço do gasóleo para calcular a poupança.", warn = true)
+            if (m.fuelPrice != null && Calc.dieselEstimated(d, cy)) Hint("Preço BP estimado em parte: média DGEG de cada dia + a diferença habitual da BP.")
         }
     }
 }

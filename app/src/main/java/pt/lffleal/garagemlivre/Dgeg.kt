@@ -3,10 +3,13 @@ package pt.lffleal.garagemlivre
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.LocalDate
 
 /**
  * Preço médio do gasóleo a partir do site oficial da DGEG (precoscombustiveis.dgeg.gov.pt),
- * com os preços que cada posto comunica. Média dos postos do distrito do Porto.
+ * com os preços que cada posto comunica:
+ * - hoje: média dos postos do distrito do Porto e média só dos postos BP;
+ * - histórico: média nacional de cada dia (a mesma que a DGEG publica em "Preço médio diário").
  * Se falhar, a app continua com o último valor obtido ou com o valor manual.
  */
 object Dgeg {
@@ -53,15 +56,55 @@ object Dgeg {
         }.getOrDefault(FALLBACK_SIMPLES to FALLBACK_ESPECIAL)
     }
 
+    /** "1,767 €" → 1.767 */
+    internal fun euros(s: String): Double? =
+        s.replace("€", "").replace("/l", "").replace("\u00a0", "").replace(" ", "").trim().replace(",", ".").toDoubleOrNull()
+
     private fun priceOf(o: JSONObject): Double? {
-        for (k in o.keys()) {
-            if (k.equals("Preco", true)) {
-                val cleaned = o.optString(k).replace("€", "").replace("/l", "").trim().replace(" ", "").replace(",", ".")
-                return cleaned.toDoubleOrNull()
-            }
-        }
+        for (k in o.keys()) if (k.equals("Preco", true)) return euros(o.optString(k))
         return null
     }
+
+    /** Médias nacionais de cada dia entre [from] e [to] ("AAAA-MM-DD" → €/L), em blocos de 6 meses. */
+    private fun dailyAverages(fuelId: Int, from: LocalDate, to: LocalDate): Map<String, Double> {
+        val out = HashMap<String, Double>()
+        var a = from
+        while (!a.isAfter(to)) {
+            val b = minOf(a.plusDays(179), to)
+            val url = "$BASE/PMD?idsTiposComb=$fuelId&dataIni=$a&dataFim=$b&qtdPorPagina=400&pagina=1&orderDesc=0"
+            out.putAll(parseDaily(get(url)))
+            a = b.plusDays(1)
+        }
+        return out
+    }
+
+    internal fun parseDaily(body: String): Map<String, Double> {
+        val out = HashMap<String, Double>()
+        V2c.walk(V2c.parse(body)) { o ->
+            val day = o.optString("Data").take(10)
+            val p = euros(o.optString("PrecoMedio"))?.takeIf { it in 0.8..4.0 } ?: return@walk
+            if (runCatching { LocalDate.parse(day) }.isSuccess) out[day] = p
+        }
+        return out
+    }
+
+    /**
+     * Desde quando é preciso o histórico: o início do ciclo dos dados mais antigos (carros elétricos,
+     * carregamentos, leituras de km), nunca antes de julho de 2026. Se já houver histórico, só os últimos
+     * dias (a DGEG ainda pode acertar os valores mais recentes).
+     */
+    internal fun historyFrom(d: AppData, today: LocalDate): LocalDate {
+        d.fuelNatSimples.keys.maxOrNull()?.let { last ->
+            if (d.fuelNatEspecial.isNotEmpty()) return minOf(LocalDate.parse(last).minusDays(7), today)
+        }
+        val firsts = d.cars.filter { it.type == CarType.ELETRICO && it.since > 0 }.map { it.since } +
+            d.sessions.map { it.start } + d.km.map { it.date }
+        val first = firsts.filter { it > 0 }.minOrNull()?.toDate() ?: today
+        val start = Cycles.of(first, d.settings.cycleStartDay).start
+        return maxOf(minOf(start, today), HISTORY_START)
+    }
+
+    private val HISTORY_START: LocalDate = LocalDate.of(2026, 7, 1)
 
     private fun brandOf(o: JSONObject): String {
         for (k in o.keys()) if (k.equals("Marca", true)) return o.optString(k)
@@ -96,7 +139,7 @@ object Dgeg {
             val (s, sBp) = average(idS)
             val (e, eBp) = average(idE)
             if (s == null && e == null) throw IllegalStateException("resposta sem preços")
-            val today = java.time.LocalDate.now(ZONE).toString()
+            val today = LocalDate.now(ZONE).toString()
             fun log(m: Map<String, Double>, v: Double?) = if (v != null) m + (today to v) else m
             Store.update {
                 it.copy(
@@ -114,11 +157,26 @@ object Dgeg {
                     fuelLogEspecialBp = log(it.fuelLogEspecialBp, eBp),
                 )
             }
-            if (sBp == null && eBp == null) "Atualizado (distrito do Porto); sem preços BP nesta resposta." else "Atualizado (distrito do Porto, com BP)."
+            val hist = history(idS, idE)
+            (if (sBp == null && eBp == null) "Atualizado (distrito do Porto); sem preços BP nesta resposta." else "Atualizado (distrito do Porto, com BP).") +
+                (hist?.let { " $it" } ?: "")
         } catch (ex: Exception) {
             "Não consegui obter da DGEG (${ex.message}). Uso o último valor ou o manual."
         }
         Store.update { it.copy(settings = it.settings.copy(dieselMsg = msg)) }
         return msg
+    }
+
+    /** Vai buscar as médias nacionais de cada dia que faltam. Devolve uma nota para a mensagem de estado. */
+    private fun history(idS: Int, idE: Int): String? = try {
+        val today = LocalDate.now(ZONE)
+        val from = historyFrom(Store.current, today)
+        val s = dailyAverages(idS, from, today)
+        val e = dailyAverages(idE, from, today)
+        Store.update { it.copy(fuelNatSimples = it.fuelNatSimples + s, fuelNatEspecial = it.fuelNatEspecial + e) }
+        val last = Store.current.fuelNatSimples.keys.maxOrNull()
+        last?.let { "Médias diárias da DGEG até ${java.time.format.DateTimeFormatter.ofPattern("dd/MM").format(LocalDate.parse(it))}." }
+    } catch (ex: Exception) {
+        "Sem o histórico diário da DGEG (${ex.message})."
     }
 }
