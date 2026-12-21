@@ -120,9 +120,8 @@ object Cycles {
 }
 
 /**
- * Médias mensais oficiais do gasóleo simples (DGEG, €/L), para os meses antes de a app existir.
- * Fonte: médias mensais da DGEG publicadas em dezembro de 2026. O especial não tem média mensal
- * publicada: usa-se o simples + a diferença habitual entre os dois (cerca de 5 cêntimos).
+ * Médias mensais oficiais da DGEG (média nacional, €/L). Só servem enquanto a app ainda não foi buscar
+ * à DGEG as médias de cada dia (sem rede na primeira vez, por exemplo).
  */
 object FuelHistory {
     val SIMPLES = mapOf(
@@ -132,7 +131,53 @@ object FuelHistory {
         "2026-10" to 2.165,
         "2026-11" to 2.108,
     )
-    const val ESPECIAL_SPREAD = 0.05
+    val ESPECIAL = mapOf(
+        "2026-07" to 1.906,
+        "2026-08" to 2.056,
+        "2026-09" to 2.156,
+        "2026-10" to 2.189,
+        "2026-11" to 2.129,
+    )
+}
+
+/** Preços de cada dia ("AAAA-MM-DD") de um tipo de gasóleo, com o que fazer nos dias sem preço. */
+internal class FuelSeries(val byDay: Map<String, Double>, private val official: Map<String, Double>) {
+    private val months: Map<String, List<Double>> = byDay.entries.groupBy({ it.key.take(7) }, { it.value })
+
+    /** Preço do dia; senão a média do mês (se tiver 5 dias ou mais); senão a média oficial do mês; senão o que houver. */
+    fun at(day: String): Double? {
+        byDay[day]?.let { return it }
+        val m = day.take(7)
+        val l = months[m]
+        if (l != null && l.size >= 5) return l.average()
+        return official[m] ?: l?.average()
+    }
+}
+
+/**
+ * Todos os preços do gasóleo que a app tem:
+ * - médias nacionais de cada dia, da DGEG (o histórico vem desde julho de 2026);
+ * - preços do distrito do Porto registados pela app (só para os dias que ainda não têm a média nacional);
+ * - preços BP do distrito do Porto registados pela app.
+ * Nos dias sem preço BP, a BP é estimada: média do dia + a diferença que a BP costuma ter (últimos 60 dias).
+ */
+internal class FuelData(d: AppData) {
+    val simples = FuelSeries(d.fuelLogSimples + d.fuelNatSimples, FuelHistory.SIMPLES)
+    val especial = FuelSeries(d.fuelLogEspecial + d.fuelNatEspecial, FuelHistory.ESPECIAL)
+    private val logSimplesBp = d.fuelLogSimplesBp
+    private val logEspecialBp = d.fuelLogEspecialBp
+    val marginSimplesBp: Double? = margin(logSimplesBp, simples)
+    val marginEspecialBp: Double? = margin(logEspecialBp, especial)
+
+    fun simplesBp(day: String): Double? = logSimplesBp[day] ?: marginSimplesBp?.let { m -> simples.at(day)?.plus(m) }
+    fun especialBp(day: String): Double? = logEspecialBp[day] ?: marginEspecialBp?.let { m -> especial.at(day)?.plus(m) }
+    fun bpEstimated(day: String): Boolean = day !in logSimplesBp || day !in logEspecialBp
+
+    private companion object {
+        fun margin(bp: Map<String, Double>, base: FuelSeries): Double? =
+            bp.keys.sorted().takeLast(60).mapNotNull { k -> base.byDay[k]?.let { bp.getValue(k) - it } }
+                .takeIf { it.isNotEmpty() }?.average()
+    }
 }
 
 object Calc {
@@ -156,6 +201,7 @@ object Calc {
         }
         val elec: List<Car> by lazy { d.cars.filter { it.active && it.type == CarType.ELETRICO } }
         val kmFor = java.util.concurrent.ConcurrentHashMap<Pair<String, Cycle>, Opt<KmInfo>>()
+        val fuel: FuelData by lazy { FuelData(d) }
         val dieselMonth = java.util.concurrent.ConcurrentHashMap<String, Opt<Double>>()
         val dieselFor = java.util.concurrent.ConcurrentHashMap<Cycle, Opt<Double>>()
         val month = java.util.concurrent.ConcurrentHashMap<Pair<Car, Cycle>, CarMonth>()
@@ -208,47 +254,64 @@ object Calc {
             ?: mix(s.dieselSimples, s.dieselEspecial, 0.5)
 
     /**
-     * Preço médio do gasóleo num mês ("AAAA-MM"), segundo o modo escolhido:
-     * 1) dias registados pela própria app a partir da DGEG (pelo menos 5 no mês);
-     * 2) média mensal oficial da DGEG guardada em [FuelHistory] (sem dados por marca: a BP usa a média geral);
-     * 3) preço de hoje.
+     * Preço do gasóleo num dia, segundo o modo escolhido. Ver [FuelData] para de onde vem cada preço.
+     * No modo BP misto, se a app ainda não tiver nenhum preço BP, usa o gasóleo especial.
      */
-    fun dieselMonth(d: AppData, month: String): Double? =
-        index(d).dieselMonth.getOrPut(month) { Opt(dieselMonthRaw(d, month)) }.v
-
-    private fun dieselMonthRaw(d: AppData, month: String): Double? {
+    private fun dieselDay(d: AppData, fd: FuelData, day: LocalDate): Double? {
         val s = d.settings
         if (s.dieselMode == "MANUAL") return s.dieselManual ?: dieselNow(s)
-        fun logAvg(m: Map<String, Double>) = m.filterKeys { it.startsWith(month) }.values.takeIf { it.size >= 5 }?.average()
-        val histSim = FuelHistory.SIMPLES[month]
-        val sim = logAvg(d.fuelLogSimples) ?: histSim
-        val esp = logAvg(d.fuelLogEspecial) ?: histSim?.let { it + FuelHistory.ESPECIAL_SPREAD }
-        val simBp = logAvg(d.fuelLogSimplesBp)
-        val espBp = logAvg(d.fuelLogEspecialBp)
-        // Meses sem preços BP registados (julho a novembro de 2026): média do gasóleo especial nesse mês.
+        val k = day.toString()
+        val sim = fd.simples.at(k)
+        val esp = fd.especial.at(k)
+        val simBp = fd.simplesBp(k)
+        val espBp = fd.especialBp(k)
         if (s.dieselMode == "BP_MISTO" && simBp == null && espBp == null && esp != null) return esp
         return pick(s.dieselMode, sim, esp, simBp, espBp, s.bpEspecialShare) ?: dieselNow(s)
     }
 
-    /** Preço do gasóleo de um ciclo: média dos dias do ciclo, cada um com o preço médio do seu mês. */
-    fun dieselFor(d: AppData, cycle: Cycle): Double? {
+    /** Média dos preços de cada dia, de [from] até [to] (sem passar de hoje, se o período já começou). */
+    private fun dieselAvg(d: AppData, from: LocalDate, to: LocalDate): Double? {
         val ix = index(d)
-        return ix.dieselFor.getOrPut(cycle) { Opt(dieselForRaw(d, cycle, ix.today)) }.v
-    }
-
-    private fun dieselForRaw(d: AppData, cycle: Cycle, today: LocalDate): Double? {
-        d.fuelByCycle[cycle.key]?.let { return it }
-        var day = cycle.start
-        val last = if (cycle.end.isAfter(today)) today else cycle.end
+        val last = if (to.isAfter(ix.today) && !from.isAfter(ix.today)) ix.today else to
+        var day = from
         var sum = 0.0
         var n = 0
         while (!day.isAfter(last)) {
-            val p = dieselMonth(d, YearMonth.from(day).toString()) ?: return dieselNow(d.settings)
+            val p = dieselDay(d, ix.fuel, day) ?: return dieselNow(d.settings)
             sum += p; n++
             day = day.plusDays(1)
         }
         return if (n > 0) sum / n else dieselNow(d.settings)
     }
+
+    /** Preço médio do gasóleo num mês ("AAAA-MM"): média dos dias do mês. */
+    fun dieselMonth(d: AppData, month: String): Double? =
+        index(d).dieselMonth.getOrPut(month) {
+            val ym = YearMonth.parse(month)
+            Opt(dieselAvg(d, ym.atDay(1), ym.atEndOfMonth()))
+        }.v
+
+    /** Preço do gasóleo de um ciclo: média dos preços de cada dia do ciclo (até hoje). Um valor fixado à mão manda. */
+    fun dieselFor(d: AppData, cycle: Cycle): Double? {
+        val ix = index(d)
+        return ix.dieselFor.getOrPut(cycle) { Opt(d.fuelByCycle[cycle.key] ?: dieselAvg(d, cycle.start, cycle.end)) }.v
+    }
+
+    /** O preço BP do ciclo é (em parte) estimado: há dias sem preço BP registado pela app. */
+    fun dieselEstimated(d: AppData, cycle: Cycle): Boolean {
+        if (d.settings.dieselMode != "BP_MISTO" || cycle.key in d.fuelByCycle) return false
+        val ix = index(d)
+        val last = if (cycle.end.isAfter(ix.today)) ix.today else cycle.end
+        var day = cycle.start
+        while (!day.isAfter(last)) {
+            if (ix.fuel.bpEstimated(day.toString())) return true
+            day = day.plusDays(1)
+        }
+        return false
+    }
+
+    /** Diferença média dos preços BP (Porto) para a média de cada dia: (simples, especial). */
+    fun bpMargins(d: AppData): Pair<Double?, Double?> = index(d).fuel.let { it.marginSimplesBp to it.marginEspecialBp }
 
     data class SessionCost(val cost: Double?, val how: String)
 

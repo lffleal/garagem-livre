@@ -137,6 +137,12 @@ fun SettingsScreen(d: AppData) {
                         Store.update { it.copy(settings = it.settings.copy(bpEspecialShare = v)) }
                     }
                 }
+                val (mS, mE) = Calc.bpMargins(d)
+                if (mS != null || mE != null) {
+                    fun dif(v: Double?) = v?.let { (if (it >= 0) "+" else "−") + fmtNum(kotlin.math.abs(it), 3) + " €" } ?: "—"
+                    StatRow("BP face à média: simples", dif(mS))
+                    StatRow("BP face à média: especial", dif(mE))
+                }
                 if (s.dieselDate > 0) Hint("Atualizado ${fmtDateTime(s.dieselDate)}")
                 if (s.dieselMsg.isNotBlank()) Hint(s.dieselMsg)
                 NumField("Valor manual (€/L)", manual, { manual = it })
@@ -155,7 +161,7 @@ fun SettingsScreen(d: AppData) {
                         }
                     }) { Text("Atualizar da DGEG") }
                 }
-                Hint("Cada mês usa o preço médio desse mês. Meses antes da app (desde julho de 2026): média do gasóleo especial (média DGEG do simples + 5 cêntimos). Daí em diante: os preços BP que a app regista todos os dias.")
+                Hint("Cada período usa a média dos preços de cada dia. Simples e especial: médias nacionais diárias da DGEG (desde julho de 2026). BP: os preços que a app regista no Porto; nos dias sem registo, a média do dia mais a diferença habitual da BP (estimado).")
             }
         }
         item {
